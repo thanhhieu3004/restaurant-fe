@@ -1,0 +1,7 @@
+{
+  "name": "Trang Quản Lý Nhà Hàng",
+  "description": "Giao diện quản lý nhà hàng, đơn đặt món, bếp nấu KDS, khách hàng và nhân viên",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
