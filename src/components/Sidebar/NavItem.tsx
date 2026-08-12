@@ -80,10 +80,10 @@ export const NavItem: React.FC<NavItemProps> = ({
         title={isCollapsed ? item.label : undefined}
         className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-150 cursor-pointer select-none group ${
           isDirectActive
-            ? 'bg-blue-600 text-white shadow-sm font-semibold'
+            ? 'bg-[#5C534E] text-white shadow-sm font-semibold'
             : isActive
-            ? 'bg-blue-50/80 text-blue-700 font-semibold'
-            : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+            ? 'bg-[#EEE7E2] text-[#5C534E] font-semibold'
+            : 'text-[#726761] hover:bg-[#F3EDE9] hover:text-[#2E2825]'
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -92,8 +92,8 @@ export const NavItem: React.FC<NavItemProps> = ({
               isDirectActive
                 ? 'text-white'
                 : isActive
-                ? 'text-blue-600'
-                : 'text-slate-400 group-hover:text-slate-600'
+                ? 'text-[#5C534E]'
+                : 'text-[#A3958D] group-hover:text-[#6F635D]'
             }`}
           />
           {!isCollapsed && (
@@ -107,7 +107,7 @@ export const NavItem: React.FC<NavItemProps> = ({
               <Badge content={item.badge} type={item.badgeType || 'info'} />
             )}
             {hasSubItems && (
-              <span className="text-slate-400 group-hover:text-slate-600 transition-transform">
+              <span className="text-[#AA9D95] group-hover:text-[#756962] transition-transform">
                 {isOpen ? (
                   <ChevronDown className="w-4 h-4" />
                 ) : (
@@ -121,7 +121,7 @@ export const NavItem: React.FC<NavItemProps> = ({
 
       {/* Sub Menu Items Accordion */}
       {hasSubItems && isOpen && !isCollapsed && (
-        <div className="mt-1 ml-4 pl-3 border-l-2 border-slate-200 space-y-1">
+        <div className="mt-1 ml-4 pl-3 border-l-2 border-[#E1D7D1] space-y-1">
           {item.subItems?.map((sub) => {
             const isSubActive = activeTab === sub.id;
 
@@ -133,14 +133,14 @@ export const NavItem: React.FC<NavItemProps> = ({
                 onClick={() => onSelectTab(sub.id)}
                 className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-sm transition-all duration-150 cursor-pointer ${
                   isSubActive
-                    ? 'bg-blue-50 text-blue-700 font-semibold shadow-2xs'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-normal'
+                    ? 'bg-[#EFE7E2] text-[#5C534E] font-semibold shadow-2xs'
+                    : 'text-[#756A64] hover:bg-[#F3ECE8] hover:text-[#2E2825] font-normal'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Dot
                     className={`w-5 h-5 shrink-0 -ml-1 ${
-                      isSubActive ? 'text-blue-600' : 'text-slate-300'
+                      isSubActive ? 'text-[#5C534E]' : 'text-[#C6BAB2]'
                     }`}
                   />
                   <span className="truncate whitespace-nowrap">{sub.label}</span>

@@ -126,7 +126,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
   };
 
   return (
-    <div className="min-h-screen bg-slate-100/70 text-slate-900 font-sans antialiased flex flex-col">
+    <div className="min-h-screen bg-[#F7F4F2] text-[#2E2825] font-sans antialiased flex flex-col">
       {/* Customer Top Header */}
       <CustomerHeader
         activeTab={activeTab}
@@ -169,7 +169,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
           <button
             type="button"
             onClick={() => setIsCartOpen(true)}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white p-4 rounded-2xl shadow-2xl flex items-center justify-between font-bold text-xs cursor-pointer"
+            className="w-full bg-[#5C534E] hover:bg-[#4A433F] text-white p-4 rounded-2xl shadow-2xl flex items-center justify-between font-bold text-xs cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
               <span className="w-6 h-6 rounded-full bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center">

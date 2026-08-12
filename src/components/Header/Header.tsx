@@ -65,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header
       id="admin-header"
-      className="h-16 bg-white border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between sticky top-0 z-30 shadow-2xs"
+      className="h-16 bg-[#FDFBF9] border-b border-[#DED6D1] px-4 lg:px-8 flex items-center justify-between sticky top-0 z-30 shadow-2xs"
     >
       {/* Left: Mobile Toggle & Breadcrumbs */}
       <div className="flex items-center gap-3">
@@ -73,20 +73,20 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           id="mobile-sidebar-toggle"
           onClick={onOpenMobileMenu}
-          className="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+          className="lg:hidden p-2 rounded-lg text-[#5C534E] hover:bg-[#EFE9E4] transition-colors cursor-pointer"
           title="Mở menu"
         >
           <Menu className="w-5 h-5" />
         </button>
 
         <div className="flex flex-col">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-            <Store className="w-3.5 h-3.5 text-slate-400" />
+          <div className="flex items-center gap-1.5 text-xs text-[#7B716B] font-medium">
+            <Store className="w-3.5 h-3.5 text-[#9B8E87]" />
             <span>{currentTabInfo.category}</span>
-            <ChevronRight className="w-3 h-3 text-slate-300" />
-            <span className="text-slate-700 font-semibold">{currentTabInfo.title}</span>
+            <ChevronRight className="w-3 h-3 text-[#B7AAA3]" />
+            <span className="text-[#5C534E] font-semibold">{currentTabInfo.title}</span>
           </div>
-          <h1 className="text-lg font-bold text-slate-900 tracking-tight leading-tight hidden sm:block">
+          <h1 className="text-lg font-bold text-[#2E2825] tracking-tight leading-tight hidden sm:block">
             {currentTabInfo.title}
           </h1>
         </div>
@@ -95,18 +95,18 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Right: Quick Indicators & Profile Actions */}
       <div className="flex items-center gap-3 sm:gap-4">
         {/* Real-time System Status Pill */}
-        <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-semibold">
+        <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-[#F3EEEA] border border-[#D9D0CA] text-[#5C534E] text-xs font-semibold">
           <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#A3958C] opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#7F726A]"></span>
           </span>
-          <Wifi className="w-3.5 h-3.5 text-emerald-600" />
+          <Wifi className="w-3.5 h-3.5 text-[#6F635C]" />
           <span>POS & Bếp Hoạt Động</span>
         </div>
 
         {/* Live Clock / Shift Indicator */}
-        <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-100/80 text-slate-600 text-xs font-medium">
-          <Clock className="w-3.5 h-3.5 text-slate-500" />
+        <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#F2ECE8] text-[#6E625C] text-xs font-medium">
+          <Clock className="w-3.5 h-3.5 text-[#7E716A]" />
           <span>{user?.shift || 'Ca Sáng (08:00 - 16:00)'}</span>
         </div>
 
@@ -114,7 +114,7 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           id="notifications-button"
-          className="relative p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+          className="relative p-2 rounded-lg text-[#7A6F69] hover:text-[#2E2825] hover:bg-[#EFE9E4] transition-colors cursor-pointer"
           title="Thông báo hệ thống"
         >
           <Bell className="w-5 h-5" />
@@ -126,21 +126,21 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onSwitchToCustomer}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-xs active:scale-95 cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5C534E] hover:bg-[#4A433F] text-white font-bold text-xs transition-all shadow-xs active:scale-95 cursor-pointer"
             title="Mở giao diện Khách hàng gọi món QR"
           >
-            <Sparkles className="w-3.5 h-3.5 text-emerald-200" />
+            <Sparkles className="w-3.5 h-3.5 text-[#DCCFC6]" />
             <span>Giao Diện Khách (QR)</span>
           </button>
         )}
 
         {/* User Pill Header */}
-        <div className="pl-2 border-l border-slate-200 flex items-center gap-2">
+        <div className="pl-2 border-l border-[#E2D9D3] flex items-center gap-2">
           <div className="hidden sm:flex flex-col text-right">
-            <span className="text-xs font-bold text-slate-800 leading-tight">
+            <span className="text-xs font-bold text-[#3E3632] leading-tight">
               {user?.fullName}
             </span>
-            <span className="text-[10px] text-slate-500">
+            <span className="text-[10px] text-[#7B706A]">
               {user?.title}
             </span>
           </div>
@@ -154,7 +154,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={logout}
             title="Đăng xuất"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer ml-1"
+            className="p-1.5 rounded-lg text-[#9A8D86] hover:text-[#5C534E] hover:bg-[#EFE8E3] transition-colors cursor-pointer ml-1"
           >
             <LogOut className="w-4 h-4" />
           </button>

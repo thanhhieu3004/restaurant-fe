@@ -33,7 +33,7 @@ export const AdminRouteLayout: React.FC = () => {
   }, [user?.role, activeTab]);
 
   return (
-    <div className="min-h-screen bg-slate-50 flex text-slate-900 font-sans antialiased">
+    <div className="min-h-screen bg-[#F7F4F2] flex text-[#2E2825] font-sans antialiased">
       {/* Sidebar Component */}
       <Sidebar
         activeTab={activeTab}
@@ -88,9 +88,9 @@ const ProtectedAdminLayoutInner: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center text-white p-4">
-        <Loader2 className="w-10 h-10 text-blue-500 animate-spin mb-4" />
-        <p className="text-sm font-semibold text-slate-300">
+      <div className="min-h-screen bg-[#2F2926] flex flex-col items-center justify-center text-white p-4">
+        <Loader2 className="w-10 h-10 text-[#C9B8AD] animate-spin mb-4" />
+        <p className="text-sm font-semibold text-[#D7CCC4]">
           Đang kết nối máy chủ RestaurantOS...
         </p>
       </div>
