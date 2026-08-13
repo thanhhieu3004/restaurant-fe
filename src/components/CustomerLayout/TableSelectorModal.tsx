@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { QrCode, Store, Layers, Utensils, Check, X, Search, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { QrCode, Store, Layers, Utensils, Check, X, Search, Sparkles, ExternalLink } from 'lucide-react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import type { Table, Floor, Restaurant } from '../../types/restaurant';
 
@@ -16,12 +17,14 @@ export const TableSelectorModal: React.FC<TableSelectorModalProps> = ({
   selectedTableId,
   onSelectTable,
 }) => {
+  const navigate = useNavigate();
   const { restaurants, floors, tables } = useRestaurant();
   const [selectedRestId, setSelectedRestId] = useState<number>(
     restaurants[0]?.id || 1
   );
   const [selectedFloorId, setSelectedFloorId] = useState<number | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [customQrInput, setCustomQrInput] = useState<string>('');
 
   if (!isOpen) return null;
 
@@ -43,6 +46,22 @@ export const TableSelectorModal: React.FC<TableSelectorModalProps> = ({
     onSelectTable(table, floor, rest);
     onClose();
   };
+
+  const handleNavigateQrRoute = (qr: string) => {
+    const cleanQr = qr.trim();
+    if (!cleanQr) return;
+    onClose();
+    navigate(`/customer/table/${cleanQr}`);
+  };
+
+  const sampleQrCodes = [
+    'table-1-1-1',
+    'table-1-2-3',
+    'table-2-1-4',
+    'table-2-3-1',
+    'table-3-1-2',
+    'table-3-3-7',
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fadeIn">
@@ -71,6 +90,51 @@ export const TableSelectorModal: React.FC<TableSelectorModalProps> = ({
 
         {/* Filters Body */}
         <div className="p-5 space-y-4 overflow-y-auto flex-1 bg-slate-50">
+          {/* Quick QR Code Route Testing Bar */}
+          <div className="bg-indigo-900 text-white p-3.5 rounded-xl space-y-2 shadow-sm border border-indigo-800">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-indigo-200 uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>Thử nghiệm Route QR Code (API Request)</span>
+              </label>
+              <span className="text-[10px] text-indigo-300 font-medium">list-qrCode-table.md</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  value={customQrInput}
+                  onChange={(e) => setCustomQrInput(e.target.value)}
+                  placeholder="Nhập mã QR (ví dụ: table-1-1-1, table-2-2-3)"
+                  className="w-full px-3 py-1.5 text-xs bg-indigo-950/80 border border-indigo-700 text-white rounded-lg focus:outline-none focus:border-amber-400 font-mono"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleNavigateQrRoute(customQrInput)}
+                className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-indigo-950 font-bold text-xs rounded-lg transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <span>Mở Route QR</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap pt-1">
+              <span className="text-[11px] text-indigo-300">Mẫu nhanh:</span>
+              {sampleQrCodes.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => handleNavigateQrRoute(code)}
+                  className="px-2 py-0.5 rounded bg-indigo-800/80 hover:bg-indigo-700 text-[11px] font-mono text-indigo-100 hover:text-amber-300 transition-colors border border-indigo-700/60 cursor-pointer"
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Restaurant Selector */}
           <div>
             <label className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">

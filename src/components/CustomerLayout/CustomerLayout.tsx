@@ -1,26 +1,40 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { CustomerHeader } from './CustomerHeader';
 import type { CustomerTab } from './CustomerHeader';
 import { CustomerMenu } from './CustomerMenu';
 import { CustomerOrdersTracker } from './CustomerOrdersTracker';
-import { CustomerReservation } from './CustomerReservation';
-import { CustomerLoyaltyPortal } from './CustomerLoyaltyPortal';
 import { CustomerCartDrawer } from './CustomerCartDrawer';
 import type { CartItem } from './CustomerCartDrawer';
-import { TableSelectorModal } from './TableSelectorModal';
 
 import { useRestaurant } from '../../context/RestaurantContext';
 import { useOrder } from '../../context/OrderContext';
+import { useCustomer } from '../../context/CustomerContext';
+import { fetchTableByQrCode } from '../../services/tableApi';
+import { create } from '../../services/orderApi';
 import type { Food, ComboWithDetails } from '../../types/food';
-import type { Table, Floor, Restaurant } from '../../types/restaurant';
+import type { OrderStatus } from '../../types/order';
+import type { Table, Floor, Restaurant, TableStatus } from '../../types/restaurant';
+import { Loader2, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import {
+  loadCartFromLocalStorage,
+  saveCartToLocalStorage,
+  clearCartFromLocalStorage,
+} from '../../utils/cartStorage';
 
 interface CustomerLayoutProps {
   onSwitchToAdmin: () => void;
 }
 
-export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin }) => {
+export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin: _onSwitchToAdmin }) => {
   const { restaurants, floors, tables } = useRestaurant();
   const { addOrder } = useOrder();
+  const { customers, addCustomer, adjustLoyaltyPoints } = useCustomer();
+
+  // Route & Query Params for QR Code
+  const params = useParams<{ qrCode?: string }>();
+  const [searchParams] = useSearchParams();
+  const qrCodeParam = params.qrCode || searchParams.get('qrCode') || searchParams.get('qr');
 
   const [activeTab, setActiveTab] = useState<CustomerTab>('menu');
 
@@ -39,10 +53,121 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
       : null
   );
 
-  // Cart State
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  // QR API Loading & Notice States
+  const [isLoadingQrTable, setIsLoadingQrTable] = useState<boolean>(false);
+  const [qrNoticeMessage, setQrNoticeMessage] = useState<string | null>(null);
+  const [qrErrorMessage, setQrErrorMessage] = useState<string | null>(null);
+
+  // Effect: Fetch table information from Backend API whenever qrCodeParam changes
+  useEffect(() => {
+    if (!qrCodeParam) return;
+
+    let isMounted = true;
+    setIsLoadingQrTable(true);
+    setQrErrorMessage(null);
+    setQrNoticeMessage(null);
+
+    fetchTableByQrCode(qrCodeParam)
+      .then((tableData) => {
+        if (!isMounted) return;
+        if (!tableData) {
+          setQrErrorMessage(`Không tìm thấy dữ liệu bàn cho mã QR: '${qrCodeParam}'`);
+          return;
+        }
+
+        const restaurantName = tableData.restaurantName || `Nhà hàng ID #${tableData.restaurantId}`;
+        const restaurantAddress = tableData.restaurantAddress || 'Số 42 Phố Hoàng Cầu, Đống Đa, Hà Nội';
+        const floorIndex = tableData.floorIndex ?? 1;
+        const floorName = `Tầng ${floorIndex}`;
+
+        const rest: Restaurant = {
+          id: tableData.restaurantId,
+          name: restaurantName,
+          address: restaurantAddress,
+          phone: '024 3852 9999',
+          status: 'ACTIVE',
+          createdAt: tableData.createdAt || new Date().toISOString(),
+          updatedAt: tableData.updatedAt || new Date().toISOString(),
+        };
+
+        const flr: Floor = {
+          id: tableData.floorId,
+          restaurantId: tableData.restaurantId,
+          index: floorIndex,
+          name: floorName,
+          status: 'ACTIVE',
+          createdAt: tableData.createdAt || new Date().toISOString(),
+          updatedAt: tableData.updatedAt || new Date().toISOString(),
+        };
+
+        const tbl: Table = {
+          id: tableData.id,
+          restaurantId: tableData.restaurantId,
+          floorId: tableData.floorId,
+          tableNumber: tableData.tableNumber,
+          qrCode: tableData.qrCode,
+          status: (tableData.status as TableStatus) || 'EMPTY',
+          maxPerson: tableData.maxPerson || 4,
+          createdAt: tableData.createdAt || new Date().toISOString(),
+          updatedAt: tableData.updatedAt || new Date().toISOString(),
+        };
+
+        setSelectedTable({
+          table: tbl,
+          floor: flr,
+          restaurant: rest,
+        });
+
+        setQrNoticeMessage(
+          `Đã nhận thông tin bàn qua API (/restaurant/api/table/qrCode/${tableData.qrCode}): Bàn ${tbl.tableNumber} - ${flr.name} (${rest.name} - ${rest.address})`
+        );
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        setQrErrorMessage(err.message || `Không thể gọi API lấy thông tin bàn cho mã QR '${qrCodeParam}'`);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoadingQrTable(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [qrCodeParam]);
+
+  // Cart State (Initialized from localStorage, reset if older than 1 day / 24 hours)
+  const [cartItems, setCartItems] = useState<CartItem[]>(() => {
+    const { items } = loadCartFromLocalStorage();
+    return items;
+  });
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
-  const [isTableSelectorOpen, setIsTableSelectorOpen] = useState<boolean>(false);
+  const [cartResetNotice, setCartResetNotice] = useState<boolean>(() => {
+    const { wasExpired } = loadCartFromLocalStorage();
+    return wasExpired;
+  });
+
+  // Save cart items & timestamp to localStorage whenever cartItems changes
+  useEffect(() => {
+    saveCartToLocalStorage(cartItems);
+  }, [cartItems]);
+
+  // Check cart expiration on window focus or mount
+  useEffect(() => {
+    const checkExpiration = () => {
+      const { wasExpired } = loadCartFromLocalStorage();
+      if (wasExpired) {
+        setCartItems([]);
+        setCartResetNotice(true);
+      }
+    };
+
+    window.addEventListener('focus', checkExpiration);
+    return () => {
+      window.removeEventListener('focus', checkExpiration);
+    };
+  }, []);
 
   // Cart Actions
   const handleAddToCart = (food: Food, quantity = 1, notes = '') => {
@@ -86,6 +211,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
 
   const handleClearCart = () => {
     setCartItems([]);
+    clearCartFromLocalStorage();
   };
 
   const cartTotal = cartItems.reduce(
@@ -95,13 +221,40 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
 
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
-  // Submit Order directly to OrderContext
+  // Submit Order directly to Backend API (OrderController.create matching order-api.md) & OrderContext
   const handleSubmitOrder = async (customerData: {
     customerName: string;
     customerPhone: string;
-    note: string;
   }) => {
     if (!selectedTable) return;
+
+    const foodsPayload = cartItems.map((item) => ({
+      id: item.food.id,
+      quantity: item.quantity,
+      currentPrice: item.food.price,
+      foodName: item.food.name,
+    }));
+
+    const totalPrice = cartItems.reduce(
+      (sum, item) => sum + item.food.price * item.quantity,
+      0
+    );
+
+    // Post order request to backend API using OrderController.create method
+    // If API returns error, throw error and do not generate fake mock data
+    const createdOrderEntity = await create({
+      customerPhone: customerData.customerPhone,
+      customerName: customerData.customerName,
+      totalPrice: totalPrice,
+      foods: foodsPayload,
+      tableId: selectedTable.table.id,
+      floorId: selectedTable.floor.id,
+      restaurantId: selectedTable.restaurant.id,
+    });
+
+    if (!createdOrderEntity) {
+      throw new Error('Máy chủ không trả về dữ liệu đơn hàng');
+    }
 
     const orderItems = cartItems.map((item) => ({
       foodId: item.food.id,
@@ -117,12 +270,37 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
         tableId: selectedTable.table.id,
         floorId: selectedTable.floor.id,
         restaurantId: selectedTable.restaurant.id,
-        status: 'WAITING',
+        status: (createdOrderEntity?.status as OrderStatus) || 'WAITING',
       },
       orderItems
     );
 
-    return created.id;
+    const returnedOrderId = createdOrderEntity?.id || created.id;
+
+    // Accumulate loyalty points: 1 món = +1 điểm
+    const totalQuantity = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+    const phone = customerData.customerPhone.trim();
+    if (phone && totalQuantity > 0) {
+      const matched = customers.find((c) => c.phone.trim() === phone);
+      if (matched) {
+        adjustLoyaltyPoints(
+          matched.id,
+          totalQuantity,
+          `Tích +${totalQuantity} điểm từ đơn gọi món #${returnedOrderId} tại bàn ${selectedTable.table.tableNumber} (Quy ước: 1 món = +1 điểm)`
+        );
+      } else {
+        addCustomer(
+          {
+            fullName: customerData.customerName.trim() || 'Khách tại bàn',
+            phone: phone,
+            status: 'ACTIVE',
+          },
+          totalQuantity
+        );
+      }
+    }
+
+    return returnedOrderId;
   };
 
   return (
@@ -132,12 +310,66 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
         activeTab={activeTab}
         onSelectTab={(tab) => setActiveTab(tab)}
         selectedTable={selectedTable}
-        onOpenTableSelector={() => setIsTableSelectorOpen(true)}
         cartCount={cartCount}
         cartTotal={cartTotal}
         onOpenCart={() => setIsCartOpen(true)}
-        onSwitchToAdmin={onSwitchToAdmin}
       />
+
+      {cartResetNotice && (
+        <div className="bg-amber-500 text-amber-950 border-b border-amber-600 px-4 py-2.5 text-xs font-bold flex items-center justify-between shadow-xs">
+          <div className="flex items-center gap-2 max-w-5xl mx-auto w-full">
+            <Clock className="w-4 h-4 text-amber-950 shrink-0" />
+            <span>Giỏ hàng cũ từ lượt truy cập trước (quá 24 giờ) đã được tự động làm mới để đảm bảo chính xác khi gọi món tại bàn.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCartResetNotice(false)}
+            className="text-amber-950 hover:underline text-xs font-bold cursor-pointer shrink-0 ml-2"
+          >
+            Đã hiểu
+          </button>
+        </div>
+      )}
+
+      {/* QR Code Banner Status / Alerts */}
+      {isLoadingQrTable && (
+        <div className="bg-blue-600 text-white px-4 py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-inner">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Đang gửi request API GET `/restaurant/api/table/qrCode/${qrCodeParam}` lấy thông tin bàn...</span>
+        </div>
+      )}
+
+      {qrNoticeMessage && !isLoadingQrTable && (
+        <div className="bg-emerald-800 text-emerald-50 border-b border-emerald-900 px-4 py-2.5 text-xs font-semibold flex items-center justify-between shadow-xs">
+          <div className="flex items-center gap-2 max-w-5xl mx-auto w-full">
+            <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+            <span className="truncate">{qrNoticeMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQrNoticeMessage(null)}
+            className="text-emerald-200 hover:text-white text-xs font-bold underline cursor-pointer shrink-0 ml-2"
+          >
+            Ẩn
+          </button>
+        </div>
+      )}
+
+      {qrErrorMessage && !isLoadingQrTable && (
+        <div className="bg-rose-700 text-rose-50 border-b border-rose-800 px-4 py-2.5 text-xs font-semibold flex items-center justify-between shadow-xs">
+          <div className="flex items-center gap-2 max-w-5xl mx-auto w-full">
+            <AlertCircle className="w-4 h-4 text-rose-300 shrink-0" />
+            <span className="truncate">{qrErrorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQrErrorMessage(null)}
+            className="text-rose-200 hover:text-white text-xs font-bold underline cursor-pointer shrink-0 ml-2"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
 
       {/* Main Container View */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
@@ -153,14 +385,10 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
         {activeTab === 'orders' && (
           <CustomerOrdersTracker
             selectedTable={selectedTable}
+            qrCodeParam={qrCodeParam}
             onOpenMenu={() => setActiveTab('menu')}
-            onOpenTableSelector={() => setIsTableSelectorOpen(true)}
           />
         )}
-
-        {activeTab === 'reservation' && <CustomerReservation />}
-
-        {activeTab === 'loyalty' && <CustomerLoyaltyPortal />}
       </main>
 
       {/* Floating Bottom Cart Bar for Mobile */}
@@ -197,18 +425,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin 
         onRemoveItem={handleRemoveCartItem}
         onClearCart={handleClearCart}
         selectedTable={selectedTable}
-        onOpenTableSelector={() => setIsTableSelectorOpen(true)}
         onSubmitOrder={handleSubmitOrder}
-      />
-
-      {/* Table & QR Selector Modal */}
-      <TableSelectorModal
-        isOpen={isTableSelectorOpen}
-        onClose={() => setIsTableSelectorOpen(false)}
-        selectedTableId={selectedTable?.table.id || null}
-        onSelectTable={(table, floor, restaurant) => {
-          setSelectedTable({ table, floor, restaurant });
-        }}
       />
     </div>
   );

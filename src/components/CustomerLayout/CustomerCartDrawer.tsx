@@ -33,11 +33,10 @@ interface CustomerCartDrawerProps {
   onRemoveItem: (foodId: number) => void;
   onClearCart: () => void;
   selectedTable: { table: Table; floor: Floor; restaurant: Restaurant } | null;
-  onOpenTableSelector: () => void;
   onSubmitOrder: (customerData: {
     customerName: string;
     customerPhone: string;
-    note: string;
+    note?: string;
   }) => Promise<number | void>;
 }
 
@@ -49,15 +48,14 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
   onRemoveItem,
   onClearCart,
   selectedTable,
-  onOpenTableSelector,
   onSubmitOrder,
 }) => {
   const { customers, getLoyaltyPoints } = useCustomer();
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
-  const [orderNote, setOrderNote] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submittedOrderId, setSubmittedOrderId] = useState<number | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Auto look up customer when phone changes
   useEffect(() => {
@@ -81,7 +79,8 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
     : null;
 
   const currentPoints = matchedCustomer ? getLoyaltyPoints(matchedCustomer.id) : 0;
-  const estimatedPointsEarned = Math.floor(subtotal / 10000); // 1 point per 10,000 VND
+  const totalItemQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
+  const estimatedPointsEarned = totalItemQuantity; // 1 món = +1 điểm
 
   const formatVND = (price: number) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -93,24 +92,26 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
   const handleOrder = async () => {
     if (items.length === 0) return;
     if (!selectedTable) {
-      alert('Vui lòng chọn bàn ăn trước khi đặt món!');
-      onOpenTableSelector();
+      alert('Chưa xác định thông tin bàn ăn!');
       return;
     }
 
     setIsSubmitting(true);
+    setSubmitError(null);
     try {
       const orderId = await onSubmitOrder({
-        customerName: customerName.trim() || 'Khách tại bàn',
-        customerPhone: customerPhone.trim() || '0988000000',
-        note: orderNote,
+        customerName: customerName.trim() || 'Không cung cấp',
+        customerPhone: customerPhone.trim() || '0000000000',
       });
 
       if (orderId) {
         setSubmittedOrderId(orderId);
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      console.error('Lỗi khi gửi yêu cầu đặt món:', e);
+      setSubmitError(
+        e?.message || 'Gửi yêu cầu đặt món thất bại. Vui lòng thử lại sau.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -211,18 +212,10 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                   ) : (
                     <span className="text-rose-600 font-bold flex items-center gap-1">
                       <AlertTriangle className="w-3.5 h-3.5" />
-                      Chưa chọn bàn ăn!
+                      Chưa xác định bàn
                     </span>
                   )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={onOpenTableSelector}
-                  className="text-[11px] font-bold text-blue-700 hover:text-blue-900 underline underline-offset-2 cursor-pointer"
-                >
-                  {selectedTable ? 'Đổi bàn' : 'Chọn bàn'}
-                </button>
               </div>
 
               {/* Scrollable Items & Forms */}
@@ -329,7 +322,7 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                   <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
                     <span>Thông tin khách hàng & Tích điểm</span>
                     <span className="text-[10px] text-blue-600 font-semibold flex items-center gap-1">
-                      <Gift className="w-3 h-3" /> Tích +{estimatedPointsEarned} điểm
+                      <Gift className="w-3 h-3" /> Tích +{estimatedPointsEarned} điểm (1 món = +1 điểm)
                     </span>
                   </h4>
 
@@ -372,19 +365,6 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                         </span>
                       </div>
                     )}
-
-                    <div>
-                      <label className="text-[11px] font-bold text-slate-600 mb-1 block">
-                        Ghi chú tổng quan đơn hàng
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ví dụ: Mang bát đũa trẻ em, ra trước 2 nước uống..."
-                        value={orderNote}
-                        onChange={(e) => setOrderNote(e.target.value)}
-                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
                   </div>
                 </div>
               </div>
@@ -405,6 +385,22 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                     <span className="text-xl font-black text-blue-600">{formatVND(subtotal)}</span>
                   </div>
                 </div>
+
+                {submitError && (
+                  <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3 rounded-xl text-xs flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+                      <span className="truncate">{submitError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSubmitError(null)}
+                      className="text-rose-600 hover:text-rose-800 text-[11px] font-bold underline shrink-0 cursor-pointer"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                )}
 
                 <button
                   type="button"

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Clock,
   ChefHat,
@@ -10,23 +10,76 @@ import {
   ShoppingBag,
   Receipt,
   Sparkles,
+  RotateCw,
+  Loader2,
 } from 'lucide-react';
-import { useOrder } from '../../context/OrderContext';
 import type { Table, Floor, Restaurant } from '../../types/restaurant';
 import type { OrderStatus, OrderDetailStatus } from '../../types/order';
+import { fetchOrdersByTable, type OrderDto, type OrderDetailDto } from '../../services/orderApi';
+import { fetchTableByQrCode, type TableDto } from '../../services/tableApi';
 
 interface CustomerOrdersTrackerProps {
   selectedTable: { table: Table; floor: Floor; restaurant: Restaurant } | null;
+  qrCodeParam?: string | null;
   onOpenMenu: () => void;
-  onOpenTableSelector: () => void;
 }
 
 export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
   selectedTable,
+  qrCodeParam,
   onOpenMenu,
-  onOpenTableSelector,
 }) => {
-  const { getOrdersByTable, foodOrders } = useOrder();
+  const [apiOrders, setApiOrders] = useState<OrderDto[]>([]);
+  const [fetchedTableInfo, setFetchedTableInfo] = useState<TableDto | null>(null);
+  const [isLoadingApi, setIsLoadingApi] = useState<boolean>(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  // Workflow:
+  // Use tableId, floorId, restaurantId directly from selectedTable (already fetched upon customer route entry)
+  // to GET /api/order/table?tableId=...&floorId=...&restaurantId=...
+  const loadOrdersFromApi = useCallback(async () => {
+    setIsLoadingApi(true);
+    setApiError(null);
+
+    try {
+      let tableId: number;
+      let floorId: number;
+      let restaurantId: number;
+
+      if (selectedTable) {
+        // Reuse table info already loaded in CustomerLayout (no duplicate API call to /restaurant/api/table/qrCode/)
+        tableId = selectedTable.table.id;
+        floorId = selectedTable.floor.id;
+        restaurantId = selectedTable.restaurant.id;
+      } else if (qrCodeParam) {
+        // Fallback only if selectedTable is not available yet
+        const tableData = await fetchTableByQrCode(qrCodeParam);
+        setFetchedTableInfo(tableData);
+        tableId = tableData.id;
+        floorId = tableData.floorId;
+        restaurantId = tableData.restaurantId;
+      } else {
+        throw new Error('Chưa có thông tin bàn để tải danh sách đơn món');
+      }
+
+      const ordersData = await fetchOrdersByTable(tableId, floorId, restaurantId);
+      setApiOrders(ordersData);
+    } catch (err) {
+      console.error('Error fetching order data:', err);
+      setApiError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể lấy thông tin đơn món từ máy chủ'
+      );
+    } finally {
+      setIsLoadingApi(false);
+    }
+  }, [qrCodeParam, selectedTable]);
+
+  // Request API when component renders or target table/qr changes
+  useEffect(() => {
+    loadOrdersFromApi();
+  }, [loadOrdersFromApi]);
 
   if (!selectedTable) {
     return (
@@ -35,23 +88,14 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
           <AlertTriangle className="w-6 h-6" />
         </div>
         <div className="space-y-1">
-          <h3 className="text-lg font-bold text-slate-900">Chưa chọn bàn ăn</h3>
+          <h3 className="text-lg font-bold text-slate-900">Chưa xác định bàn ăn</h3>
           <p className="text-xs text-slate-500">
-            Vui lòng chọn hoặc quét mã QR bàn ăn của bạn để theo dõi tiến độ bếp nấu món ăn.
+            Không tìm thấy thông tin bàn ăn để theo dõi tiến độ bếp.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenTableSelector}
-          className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md transition-all cursor-pointer"
-        >
-          Chọn Bàn Ngay
-        </button>
       </div>
     );
   }
-
-  const tableOrders = getOrdersByTable(selectedTable.table.id);
 
   const formatVND = (price: number) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -62,11 +106,15 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
 
   const formatTime = (isoString?: string) => {
     if (!isoString) return '';
-    const date = new Date(isoString);
-    return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    try {
+      const date = new Date(isoString);
+      return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
   };
 
-  const getOrderStatusBadge = (status: OrderStatus) => {
+  const getOrderStatusBadge = (status: OrderStatus | string) => {
     switch (status) {
       case 'WAITING':
         return {
@@ -101,7 +149,7 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
     }
   };
 
-  const getItemDetailBadge = (status: OrderDetailStatus) => {
+  const getItemDetailBadge = (status: OrderDetailStatus | string) => {
     switch (status) {
       case 'COOKING':
         return {
@@ -136,7 +184,14 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
     }
   };
 
-  const grandTotal = tableOrders.reduce((sum, o) => sum + o.totalPrice, 0);
+  // Grand total calculation for API orders
+  const apiGrandTotal = apiOrders.reduce((sum, order) => {
+    const orderSum = (order.orderDetailDtos || []).reduce(
+      (itemSum, item) => itemSum + item.currentPrice * item.quantity,
+      0
+    );
+    return sum + orderSum;
+  }, 0);
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-24">
@@ -155,7 +210,18 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={loadOrdersFromApi}
+            disabled={isLoadingApi}
+            className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-60"
+            title="Làm mới danh sách từ máy chủ"
+          >
+            <RotateCw className={`w-4 h-4 ${isLoadingApi ? 'animate-spin' : ''}`} />
+            <span className="hidden md:inline">Tải lại</span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenMenu}
@@ -167,8 +233,54 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
         </div>
       </div>
 
-      {/* Table Orders List */}
-      {tableOrders.length === 0 ? (
+      {/* Loading state indicator */}
+      {isLoadingApi && (
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-6 text-center text-blue-800 space-y-2 flex flex-col items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          <p className="text-xs font-bold">
+            Đang truy vấn danh sách đơn món từ `/api/order/table`...
+          </p>
+        </div>
+      )}
+
+      {/* Info badge showing table details used for querying orders */}
+      {(selectedTable || fetchedTableInfo) && !isLoadingApi && (
+        <div className="bg-slate-100 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              Sử dụng thông tin bàn ({selectedTable ? `Bàn ${selectedTable.table.tableNumber} - ${selectedTable.floor.name}` : `Mã QR: ${fetchedTableInfo?.qrCode}`}):
+            </span>
+          </div>
+          <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-blue-700 bg-blue-50/80 px-2.5 py-1 rounded-lg border border-blue-200 shrink-0">
+            <span>tableId: {selectedTable ? selectedTable.table.id : fetchedTableInfo?.id}</span>
+            <span>•</span>
+            <span>floorId: {selectedTable ? selectedTable.floor.id : fetchedTableInfo?.floorId}</span>
+            <span>•</span>
+            <span>restaurantId: {selectedTable ? selectedTable.restaurant.id : fetchedTableInfo?.restaurantId}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Error state alert */}
+      {apiError && !isLoadingApi && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-xs text-rose-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{apiError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadOrdersFromApi}
+            className="underline font-bold text-rose-900 cursor-pointer ml-2 shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {/* API Orders List */}
+      {!isLoadingApi && apiOrders.length === 0 ? (
         <div className="bg-white border border-dashed border-slate-200 rounded-2xl p-12 text-center space-y-3">
           <ShoppingBag className="w-12 h-12 text-slate-300 mx-auto" />
           <h3 className="text-base font-bold text-slate-800">
@@ -188,133 +300,127 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
         </div>
       ) : (
         <div className="space-y-5">
-          {tableOrders.map((order) => {
-            const statusConfig = getOrderStatusBadge(order.status);
-            const StatusIcon = statusConfig.icon;
+          {/* Display API-fetched orders */}
+          {apiOrders.map((order, orderIdx) => {
+                const statusConfig = getOrderStatusBadge(order.status);
+                const StatusIcon = statusConfig.icon;
+                const orderItems = order.orderDetailDtos || [];
+                const orderTotal = orderItems.reduce(
+                  (sum, item) => sum + item.currentPrice * item.quantity,
+                  0
+                );
 
-            // Related Kitchen Tickets (FoodOrders) for this Order
-            const relatedFoodOrders = foodOrders.filter((fo) => fo.orderId === order.id);
-
-            return (
-              <div
-                key={order.id}
-                className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden"
-              >
-                {/* Ticket Top Bar */}
-                <div className="p-4 sm:p-5 bg-slate-50 border-b border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">
-                      #{order.id}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="font-bold text-slate-900 text-base">
-                          Đơn Đặt Món #{order.id}
-                        </h4>
-                        <span className="text-xs text-slate-500">
-                          ({formatTime(order.createdAt)})
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500">
-                        Khách hàng: <strong className="text-slate-800">{order.customerName}</strong> ({order.customerPhone || 'Chưa cung cấp SĐT'})
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 ${statusConfig.style}`}
-                    >
-                      <StatusIcon className="w-3.5 h-3.5" />
-                      <span>{statusConfig.label}</span>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Ordered Items List */}
-                <div className="p-5 space-y-3">
-                  <h5 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                    Chi tiết món ăn đang chế biến ({order.details.length} món):
-                  </h5>
-
-                  <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
-                    {order.details.map((item) => {
-                      const detailBadge = getItemDetailBadge(item.status);
-                      const DetailIcon = detailBadge.icon;
-
-                      return (
-                        <div
-                          key={item.foodId}
-                          className="p-3.5 bg-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
-                        >
-                          <div className="flex items-center gap-3">
-                            <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-800 font-black text-xs flex items-center justify-center">
-                              {item.quantity}x
-                            </span>
-                            <div>
-                              <p className="text-xs font-bold text-slate-900">
-                                {item.foodName}
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                Đơn giá: {formatVND(item.currentPrice)}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 self-end sm:self-center">
-                            <span
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1 ${detailBadge.style}`}
-                            >
-                              <DetailIcon className="w-3 h-3" />
-                              <span>{detailBadge.label}</span>
-                            </span>
-                            <span className="text-xs font-extrabold text-slate-900">
-                              {formatVND(item.currentPrice * item.quantity)}
-                            </span>
-                          </div>
+                return (
+                  <div
+                    key={`api-order-${orderIdx}`}
+                    className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden"
+                  >
+                    {/* Ticket Top Bar */}
+                    <div className="p-4 sm:p-5 bg-slate-50 border-b border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">
+                          #{orderIdx + 1}
                         </div>
-                      );
-                    })}
-                  </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-bold text-slate-900 text-base">
+                              Đơn Đặt Món #{orderIdx + 1}
+                            </h4>
+                            {order.createdAt && (
+                              <span className="text-xs text-slate-500">
+                                ({formatTime(order.createdAt)})
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500">
+                            Khách hàng:{' '}
+                            <strong className="text-slate-800">
+                              {order.customerName || 'Khách tại bàn'}
+                            </strong>{' '}
+                            ({order.customerPhone || 'Chưa cung cấp SĐT'})
+                          </p>
+                        </div>
+                      </div>
 
-                  {/* Kitchen Ticket Sync Indicator */}
-                  {relatedFoodOrders.length > 0 && (
-                    <div className="bg-blue-50/80 rounded-xl p-3 border border-blue-100 text-xs text-blue-900 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <ChefHat className="w-4 h-4 text-blue-600" />
-                        <span>
-                          Đã đồng bộ sang KDS Bếp (Phiếu bếp: #{relatedFoodOrders.map((f) => f.id).join(', #')})
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 ${statusConfig.style}`}
+                        >
+                          <StatusIcon className="w-3.5 h-3.5" />
+                          <span>{statusConfig.label}</span>
                         </span>
                       </div>
-                      <span className="text-[10px] font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200">
-                        Live KDS
+                    </div>
+
+                    {/* Ordered Items List */}
+                    <div className="p-5 space-y-3">
+                      <h5 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                        Chi tiết món ăn đang chế biến ({orderItems.length} món):
+                      </h5>
+
+                      <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+                        {orderItems.map((item: OrderDetailDto, itemIdx: number) => {
+                          const detailBadge = getItemDetailBadge(item.status);
+                          const DetailIcon = detailBadge.icon;
+
+                          return (
+                            <div
+                              key={`api-item-${itemIdx}`}
+                              className="p-3.5 bg-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
+                            >
+                              <div className="flex items-center gap-3">
+                                <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-800 font-black text-xs flex items-center justify-center">
+                                  {item.quantity}x
+                                </span>
+                                <div>
+                                  <p className="text-xs font-bold text-slate-900">
+                                    {item.foodName}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500">
+                                    Đơn giá: {formatVND(item.currentPrice)}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-3 self-end sm:self-center">
+                                <span
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1 ${detailBadge.style}`}
+                                >
+                                  <DetailIcon className="w-3 h-3" />
+                                  <span>{detailBadge.label}</span>
+                                </span>
+                                <span className="text-xs font-extrabold text-slate-900">
+                                  {formatVND(item.currentPrice * item.quantity)}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Footer Subtotal */}
+                    <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-800">
+                      <span className="flex items-center gap-1.5 text-slate-600">
+                        <Receipt className="w-4 h-4 text-blue-600" />
+                        <span>Tổng tiền đơn này:</span>
+                      </span>
+                      <span className="text-base font-extrabold text-blue-600">
+                        {formatVND(orderTotal)}
                       </span>
                     </div>
-                  )}
-                </div>
-
-                {/* Footer Subtotal */}
-                <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-800">
-                  <span className="flex items-center gap-1.5 text-slate-600">
-                    <Receipt className="w-4 h-4 text-blue-600" />
-                    <span>Tổng tiền đơn này:</span>
-                  </span>
-                  <span className="text-base font-extrabold text-blue-600">
-                    {formatVND(order.totalPrice)}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+                  </div>
+                );
+              })}
 
           {/* Grand Total Bar */}
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
             <div>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">
                 Tổng cộng các đơn gọi tại bàn này
               </p>
               <p className="text-2xl font-black text-slate-900 tracking-tight mt-0.5">
-                {formatVND(grandTotal)}
+                {formatVND(apiGrandTotal)}
               </p>
             </div>
 
@@ -332,3 +438,4 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
     </div>
   );
 };
+

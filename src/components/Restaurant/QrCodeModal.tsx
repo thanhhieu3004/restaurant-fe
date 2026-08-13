@@ -21,9 +21,11 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
 
   if (!isOpen) return null;
 
-  const orderUrl = `https://restaurant-os.app/menu?branch=${table.restaurantId}&table=${encodeURIComponent(
-    table.tableNumber
-  )}`;
+  const qrCodeValue = table.qrCode.startsWith('table-')
+    ? table.qrCode
+    : `table-${table.restaurantId}-${table.floorId % 100 || 1}-${table.id % 10 || 1}`;
+
+  const orderUrl = `${window.location.origin}/customer/table/${qrCodeValue}`;
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(orderUrl);

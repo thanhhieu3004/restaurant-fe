@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Utensils,
   Search,
@@ -13,6 +13,11 @@ import {
   X,
   Grid,
   List as ListIcon,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  RotateCw,
 } from 'lucide-react';
 import { useMenu } from '../../context/MenuContext';
 import type { Food, FoodStatus } from '../../types/food';
@@ -26,12 +31,26 @@ const PRESET_IMAGES = [
 ];
 
 export const FoodList: React.FC = () => {
-  const { foods, categories, addFood, updateFood, deleteFood } = useMenu();
+  const {
+    foods,
+    categories,
+    addFood,
+    updateFood,
+    deleteFood,
+    isLoadingMenu,
+    isUsingApiData,
+    refetchMenuFromApi,
+  } = useMenu();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | FoodStatus>('ALL');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+
+  // Pagination State (Spring Boot page is 0-indexed, UI display is 1-indexed)
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(8);
+  const [jumpPageInput, setJumpPageInput] = useState<string>('');
 
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -48,6 +67,11 @@ export const FoodList: React.FC = () => {
   // Delete Confirm State
   const [deletingFood, setDeletingFood] = useState<Food | null>(null);
 
+  // Reset to Page 1 when filters or pageSize change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedCategoryId, statusFilter, pageSize]);
+
   // Filter Foods
   const filteredFoods = foods.filter((food) => {
     const matchesSearch = food.name.toLowerCase().includes(searchQuery.toLowerCase());
@@ -55,6 +79,31 @@ export const FoodList: React.FC = () => {
     const matchesStatus = statusFilter === 'ALL' || food.status === statusFilter;
     return matchesSearch && matchesCategory && matchesStatus;
   });
+
+  // Calculate Pagination Variables
+  const totalItems = filteredFoods.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIndex = (safeCurrentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, totalItems);
+  const paginatedFoods = filteredFoods.slice(startIndex, endIndex);
+
+  // Calculate Page Number array for UI controls
+  const getPageNumbers = () => {
+    const pages: (number | string)[] = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (safeCurrentPage > 3) pages.push('...');
+      const start = Math.max(2, safeCurrentPage - 1);
+      const end = Math.min(totalPages - 1, safeCurrentPage + 1);
+      for (let i = start; i <= end; i++) pages.push(i);
+      if (safeCurrentPage < totalPages - 2) pages.push('...');
+      pages.push(totalPages);
+    }
+    return pages;
+  };
 
   // Calculate Metrics
   const totalFoods = foods.length;
@@ -156,27 +205,53 @@ export const FoodList: React.FC = () => {
       {/* Top Banner */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
-            <Utensils className="w-3.5 h-3.5" />
-            <span>FoodEntity (foods)</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
+              <Utensils className="w-3.5 h-3.5" />
+              <span>FoodEntity (foods)</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono text-[11px]">
+              <span>GET /api/food</span>
+            </div>
+            {isUsingApiData ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                API Gateway Sync
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200">
+                Local Data Mode
+              </span>
+            )}
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-            Quản lý danh sách món ăn
+            Quản lý danh sách món ăn & Phân trang Frontend
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">
-            Quản lý tên món, đơn giá (price), hình ảnh, liên kết danh mục và trạng thái phục vụ.
+            Lấy toàn bộ danh sách món ăn từ API (`GET /api/food`) và thực hiện phân trang ở frontend tương tự như Combo và Danh mục.
           </p>
         </div>
 
-        <button
-          type="button"
-          id="add-food-button"
-          onClick={handleOpenAdd}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all shadow-sm shadow-blue-500/20 active:scale-95 cursor-pointer shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Thêm món ăn mới</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => refetchMenuFromApi()}
+            disabled={isLoadingMenu}
+            className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-all cursor-pointer shadow-2xs"
+            title="Làm mới dữ liệu từ API"
+          >
+            <RotateCw className={`w-4 h-4 ${isLoadingMenu ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+          <button
+            type="button"
+            id="add-food-button"
+            onClick={handleOpenAdd}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all shadow-sm shadow-blue-500/20 active:scale-95 cursor-pointer shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm món ăn mới</span>
+          </button>
+        </div>
       </div>
 
       {/* Metrics Row */}
@@ -350,7 +425,7 @@ export const FoodList: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
-                {filteredFoods.length === 0 ? (
+                {paginatedFoods.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-slate-400">
                       <Utensils className="w-10 h-10 mx-auto mb-2 text-slate-300" />
@@ -363,7 +438,7 @@ export const FoodList: React.FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  filteredFoods.map((food) => {
+                  paginatedFoods.map((food) => {
                     const cat = categories.find((c) => c.id === food.categoryId);
 
                     return (
@@ -377,7 +452,6 @@ export const FoodList: React.FC = () => {
                             alt={food.name}
                             className="w-12 h-12 rounded-xl object-cover border border-slate-200 shadow-2xs bg-slate-100 shrink-0"
                             onError={(e) => {
-                              // Fallback image
                               (e.target as HTMLImageElement).src =
                                 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
                             }}
@@ -458,91 +532,234 @@ export const FoodList: React.FC = () => {
       ) : (
         /* Grid Cards View */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredFoods.map((food) => {
-            const cat = categories.find((c) => c.id === food.categoryId);
+          {paginatedFoods.length === 0 ? (
+            <div className="col-span-full py-12 text-center text-slate-400 bg-white rounded-2xl border border-slate-200">
+              <Utensils className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+              <p className="font-semibold text-slate-600 text-sm">
+                Không tìm thấy món ăn nào
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                Hãy thử điều chỉnh từ khóa hoặc bộ lọc danh mục.
+              </p>
+            </div>
+          ) : (
+            paginatedFoods.map((food) => {
+              const cat = categories.find((c) => c.id === food.categoryId);
 
-            return (
-              <div
-                key={food.id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col hover:border-slate-300 transition-all group"
-              >
-                <div className="relative h-44 bg-slate-100 overflow-hidden">
-                  <img
-                    src={food.url}
-                    alt={food.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
-                    }}
-                  />
-                  <div className="absolute top-2 left-2">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur-xs text-slate-800 text-[11px] font-bold shadow-2xs">
-                      {cat?.name || 'Món ăn'}
-                    </span>
+              return (
+                <div
+                  key={food.id}
+                  className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col hover:border-slate-300 transition-all group"
+                >
+                  <div className="relative h-44 bg-slate-100 overflow-hidden">
+                    <img
+                      src={food.url}
+                      alt={food.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src =
+                          'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
+                      }}
+                    />
+                    <div className="absolute top-2 left-2">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur-xs text-slate-800 text-[11px] font-bold shadow-2xs">
+                        {cat?.name || 'Món ăn'}
+                      </span>
+                    </div>
+
+                    <div className="absolute top-2 right-2 flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(food)}
+                        className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs text-slate-700 hover:text-blue-600 transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingFood(food)}
+                        className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs text-slate-700 hover:text-rose-600 transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="absolute top-2 right-2 flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(food)}
-                      className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs text-slate-700 hover:text-blue-600 transition-colors cursor-pointer shadow-2xs"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingFood(food)}
-                      className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs text-slate-700 hover:text-rose-600 transition-colors cursor-pointer shadow-2xs"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2">
+                        {food.name}
+                      </h3>
+                      <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                        ID: #{food.id}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                      <span className="text-base font-bold text-slate-900">
+                        {formatVND(food.price)}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleQuickStatusToggle(food)}
+                        className="cursor-pointer"
+                      >
+                        {food.status === 'AVAILABLE' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
+                            Còn món
+                          </span>
+                        )}
+                        {food.status === 'OUT_OF_STOCK' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200">
+                            Hết món
+                          </span>
+                        )}
+                        {food.status === 'INACTIVE' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold border border-slate-200">
+                            Tạm ẩn
+                          </span>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
-
-                <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2">
-                      {food.name}
-                    </h3>
-                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                      ID: #{food.id}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-base font-bold text-slate-900">
-                      {formatVND(food.price)}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => handleQuickStatusToggle(food)}
-                      className="cursor-pointer"
-                    >
-                      {food.status === 'AVAILABLE' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
-                          Còn món
-                        </span>
-                      )}
-                      {food.status === 'OUT_OF_STOCK' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200">
-                          Hết món
-                        </span>
-                      )}
-                      {food.status === 'INACTIVE' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold border border-slate-200">
-                          Tạm ẩn
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       )}
+
+      {/* Pagination Controls Bar */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col lg:flex-row items-center justify-between gap-4">
+        {/* Left: Size Selector & Range Info */}
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+          <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+            <span className="font-medium text-slate-500">Hiển thị:</span>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
+            >
+              <option value={5}>5 món/trang</option>
+              <option value={8}>8 món/trang</option>
+              <option value={10}>10 món/trang</option>
+              <option value={15}>15 món/trang</option>
+              <option value={20}>20 món/trang</option>
+              <option value={50}>50 món/trang</option>
+            </select>
+          </div>
+
+          <span className="font-medium">
+            Đang xem <strong className="text-slate-900">{totalItems > 0 ? startIndex + 1 : 0}</strong> - <strong className="text-slate-900">{endIndex}</strong> trên tổng <strong className="text-blue-600">{totalItems}</strong> món
+          </span>
+
+          <span className="hidden sm:inline-block text-slate-300">|</span>
+
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-semibold text-[11px]">
+            Trang {safeCurrentPage} / {totalPages}
+          </span>
+        </div>
+
+        {/* Right: Page Navigation Buttons & Quick Jump */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* First Page */}
+          <button
+            type="button"
+            onClick={() => setCurrentPage(1)}
+            disabled={safeCurrentPage === 1}
+            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+            title="Trang đầu tiên"
+          >
+            <ChevronsLeft className="w-4 h-4" />
+          </button>
+
+          {/* Prev Page */}
+          <button
+            type="button"
+            onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+            disabled={safeCurrentPage === 1}
+            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+            title="Trang trước"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          {/* Page Number Buttons */}
+          <div className="flex items-center gap-1">
+            {getPageNumbers().map((num, idx) => {
+              if (typeof num === 'string') {
+                return (
+                  <span key={idx} className="px-2 py-1 text-slate-400 text-xs font-bold">
+                    ...
+                  </span>
+                );
+              }
+              const isCurrent = num === safeCurrentPage;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setCurrentPage(num)}
+                  className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    isCurrent
+                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {num}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Next Page */}
+          <button
+            type="button"
+            onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+            disabled={safeCurrentPage === totalPages || totalItems === 0}
+            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+            title="Trang tiếp theo"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          {/* Last Page */}
+          <button
+            type="button"
+            onClick={() => setCurrentPage(totalPages)}
+            disabled={safeCurrentPage === totalPages || totalItems === 0}
+            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+            title="Trang cuối"
+          >
+            <ChevronsRight className="w-4 h-4" />
+          </button>
+
+          {/* Quick Jump */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const p = Number(jumpPageInput);
+              if (p >= 1 && p <= totalPages) {
+                setCurrentPage(p);
+                setJumpPageInput('');
+              }
+            }}
+            className="flex items-center gap-1.5 ml-1 pl-2 border-l border-slate-200"
+          >
+            <span className="text-[11px] text-slate-400 font-medium">Đến:</span>
+            <input
+              type="number"
+              min={1}
+              max={totalPages}
+              placeholder="#"
+              value={jumpPageInput}
+              onChange={(e) => setJumpPageInput(e.target.value)}
+              className="w-12 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-center text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            />
+          </form>
+        </div>
+      </div>
 
       {/* Add / Edit Food Modal */}
       {(isAddModalOpen || editingFood) && (

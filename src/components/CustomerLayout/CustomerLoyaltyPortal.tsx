@@ -12,10 +12,8 @@ import { useCustomer } from '../../context/CustomerContext';
 
 export const CustomerLoyaltyPortal: React.FC = () => {
   const { customers, getLoyaltyPoints, getTransactions } = useCustomer();
-  const [searchPhone, setSearchPhone] = useState<string>('0988123456');
-  const [searchedCustomer, setSearchedCustomer] = useState<any>(
-    customers.find((c) => c.phone === '0988123456') || customers[0] || null
-  );
+  const [searchPhone, setSearchPhone] = useState<string>('');
+  const [searchedCustomer, setSearchedCustomer] = useState<any>(null);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,7 +136,7 @@ export const CustomerLoyaltyPortal: React.FC = () => {
               <div className="col-span-2 sm:col-span-1">
                 <p className="text-xs text-white/70">Quyền lợi tích điểm:</p>
                 <p className="text-xs font-bold text-white/90 mt-0.5">
-                  10.000₫ = +1 Điểm thưởng
+                  1 món = +1 Điểm thưởng
                 </p>
               </div>
             </div>

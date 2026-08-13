@@ -1,38 +1,30 @@
 import React from 'react';
 import {
   Utensils,
-  QrCode,
   ShoppingBag,
   Clock,
-  Calendar,
-  Gift,
   MapPin,
-  Settings,
 } from 'lucide-react';
 import type { Table, Floor, Restaurant } from '../../types/restaurant';
 
-export type CustomerTab = 'menu' | 'orders' | 'reservation' | 'loyalty';
+export type CustomerTab = 'menu' | 'orders';
 
 interface CustomerHeaderProps {
   activeTab: CustomerTab;
   onSelectTab: (tab: CustomerTab) => void;
   selectedTable: { table: Table; floor: Floor; restaurant: Restaurant } | null;
-  onOpenTableSelector: () => void;
   cartCount: number;
   cartTotal: number;
   onOpenCart: () => void;
-  onSwitchToAdmin: () => void;
 }
 
 export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
   activeTab,
   onSelectTab,
   selectedTable,
-  onOpenTableSelector,
   cartCount,
   cartTotal,
   onOpenCart,
-  onSwitchToAdmin,
 }) => {
   const formatVND = (price: number) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -43,7 +35,7 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
 
   return (
     <header className="bg-[#5C534E] text-white sticky top-0 z-30 shadow-md border-b border-[#4A433F]">
-      {/* Top Notice / Admin Switcher Bar */}
+      {/* Top Notice Bar */}
       <div className="bg-[#4A433F] px-4 py-1.5 border-b border-[#3F3936] flex items-center justify-between text-[11px] text-[#DDD3CC]">
         <div className="flex items-center gap-2">
           <span className="relative flex h-2 w-2">
@@ -51,18 +43,9 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
             <span className="relative inline-flex rounded-full h-2 w-2 bg-[#BFAEA2]"></span>
           </span>
           <span className="font-semibold text-[#F2EAE4]">
-            Giao diện Khách hàng gọi món QR & Đặt bàn
+            Giao diện Khách hàng gọi món tại bàn
           </span>
         </div>
-
-        <button
-          type="button"
-          onClick={onSwitchToAdmin}
-          className="flex items-center gap-1 px-2.5 py-0.5 rounded bg-[#665C57] hover:bg-[#746963] text-[#F1E8E2] font-bold transition-colors cursor-pointer border border-[#847A74]"
-        >
-          <Settings className="w-3 h-3 text-[#E3D6CC]" />
-          <span>Về trang Quản trị POS</span>
-        </button>
       </div>
 
       {/* Main Bar */}
@@ -75,26 +58,21 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
 
           <div className="flex flex-col">
             <h1 className="text-base font-black tracking-tight text-white leading-tight">
-              {selectedTable?.restaurant.name || 'RestaurantOS - Phố Cổ'}
+              {selectedTable?.restaurant.name || 'RestaurantOS'}
             </h1>
-            {/* Table Badge Selector */}
-            <button
-              type="button"
-              onClick={onOpenTableSelector}
-              className="inline-flex items-center gap-1.5 text-xs text-[#EBDDD2] font-bold hover:text-white transition-colors mt-0.5 cursor-pointer"
-            >
+            {/* Table Info Display (Read-only) */}
+            <div className="inline-flex items-center gap-1.5 text-xs text-[#EBDDD2] font-medium mt-0.5">
               <MapPin className="w-3.5 h-3.5 text-[#DCCDC2]" />
               {selectedTable ? (
                 <span>
                   Bàn {selectedTable.table.tableNumber} • {selectedTable.floor.name}
                 </span>
               ) : (
-                <span className="text-amber-400 font-bold underline underline-offset-2">
-                  Bấm để chọn bàn ăn
+                <span className="text-[#EBDDD2]">
+                  Chưa chọn bàn
                 </span>
               )}
-              <QrCode className="w-3.5 h-3.5 text-[#CBBEB5] ml-1" />
-            </button>
+            </div>
           </div>
         </div>
 
@@ -148,32 +126,6 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
         >
           <Clock className="w-3.5 h-3.5" />
           <span>Đơn Tại Bàn</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectTab('reservation')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
-            activeTab === 'reservation'
-              ? 'bg-[#3F3936] text-white shadow-xs'
-              : 'text-[#E2D5CC] hover:text-white hover:bg-[#554C48]'
-          }`}
-        >
-          <Calendar className="w-3.5 h-3.5" />
-          <span>Đặt Bàn Trước</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSelectTab('loyalty')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
-            activeTab === 'loyalty'
-              ? 'bg-[#3F3936] text-white shadow-xs'
-              : 'text-[#E2D5CC] hover:text-white hover:bg-[#554C48]'
-          }`}
-        >
-          <Gift className="w-3.5 h-3.5" />
-          <span>Tích Điểm Thành Viên</span>
         </button>
       </div>
     </header>

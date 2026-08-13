@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { Category, Food, Combo, ComboDetail, ComboWithDetails } from '../types/food';
 import {
   initialCategories,
@@ -6,12 +6,20 @@ import {
   initialCombos,
   initialComboDetails,
 } from '../mock/initialFoodData';
+import { fetchMenuFromBackendApi, fetchCombosFromApi } from '../services/menuApi';
 
 interface MenuContextType {
   categories: Category[];
   foods: Food[];
   combos: Combo[];
   comboDetails: ComboDetail[];
+
+  // API State
+  isLoadingMenu: boolean;
+  isUsingApiData: boolean;
+  apiError: string | null;
+  refetchMenuFromApi: (includeCombos?: boolean) => Promise<void>;
+  loadCombosFromApi: () => Promise<{ success: boolean; combos?: Combo[]; comboDetails?: ComboDetail[]; error?: string }>;
 
   // Category CRUD
   addCategory: (data: Omit<Category, 'id' | 'createdAt' | 'updatedAt'>) => Category;
@@ -95,6 +103,60 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
 
+  // API Integration State
+  const [isLoadingMenu, setIsLoadingMenu] = useState<boolean>(false);
+  const [isUsingApiData, setIsUsingApiData] = useState<boolean>(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  const loadCombosFromApi = useCallback(async () => {
+    try {
+      const result = await fetchCombosFromApi();
+      if (result.success) {
+        if (result.combos) setCombos(result.combos);
+        if (result.comboDetails) setComboDetails(result.comboDetails);
+      }
+      return result;
+    } catch (err) {
+      return { success: false, error: String(err) };
+    }
+  }, []);
+
+  const refetchMenuFromApi = useCallback(async (includeCombos = false) => {
+    setIsLoadingMenu(true);
+    setApiError(null);
+    try {
+      const result = await fetchMenuFromBackendApi(includeCombos);
+      if (result.success) {
+        if (result.categories && result.categories.length > 0) {
+          setCategories(result.categories);
+        }
+        if (result.foods && result.foods.length > 0) {
+          setFoods(result.foods);
+        }
+        if (result.combos && result.combos.length > 0) {
+          setCombos(result.combos);
+        }
+        if (result.comboDetails && result.comboDetails.length > 0) {
+          setComboDetails(result.comboDetails);
+        }
+        setIsUsingApiData(true);
+      } else {
+        setIsUsingApiData(false);
+        setApiError(result.error || 'Không kết nối được API Gateway tại /menu/api/**');
+      }
+    } catch (err) {
+      setIsUsingApiData(false);
+      setApiError(String(err));
+    } finally {
+      setIsLoadingMenu(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Initial startup on customer route or app load: do NOT fetch combo API
+    refetchMenuFromApi(false);
+  }, [refetchMenuFromApi]);
+
   // Sync to LocalStorage
   useEffect(() => {
     try {
@@ -129,27 +191,27 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [comboDetails]);
 
   // Helper Queries
-  const getCategoryById = (id: number) => {
+  const getCategoryById = useCallback((id: number) => {
     return categories.find((c) => c.id === id);
-  };
+  }, [categories]);
 
-  const getFoodsByCategory = (categoryId: number) => {
+  const getFoodsByCategory = useCallback((categoryId: number) => {
     return foods.filter((f) => f.categoryId === categoryId);
-  };
+  }, [foods]);
 
-  const getFoodsByCombo = (comboId: number) => {
+  const getFoodsByCombo = useCallback((comboId: number) => {
     const details = comboDetails.filter((cd) => cd.comboId === comboId);
     const foodIds = new Set(details.map((d) => d.foodId));
     return foods.filter((f) => foodIds.has(f.id));
-  };
+  }, [comboDetails, foods]);
 
-  const getCombosByFood = (foodId: number) => {
+  const getCombosByFood = useCallback((foodId: number) => {
     const details = comboDetails.filter((cd) => cd.foodId === foodId);
     const comboIds = new Set(details.map((d) => d.comboId));
     return combos.filter((c) => comboIds.has(c.id));
-  };
+  }, [comboDetails, combos]);
 
-  const getComboWithDetails = (comboId: number): ComboWithDetails | undefined => {
+  const getComboWithDetails = useCallback((comboId: number): ComboWithDetails | undefined => {
     const combo = combos.find((c) => c.id === comboId);
     if (!combo) return undefined;
 
@@ -161,7 +223,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
       foods: comboFoods,
       totalOriginalPrice,
     };
-  };
+  }, [combos, getFoodsByCombo]);
 
   // Category Actions
   const addCategory = (data: Omit<Category, 'id' | 'createdAt' | 'updatedAt'>): Category => {
@@ -323,6 +385,11 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         foods,
         combos,
         comboDetails,
+        isLoadingMenu,
+        isUsingApiData,
+        apiError,
+        refetchMenuFromApi,
+        loadCombosFromApi,
         addCategory,
         updateCategory,
         deleteCategory,

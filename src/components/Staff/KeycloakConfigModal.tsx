@@ -53,7 +53,7 @@ export const KeycloakConfigModal: React.FC<KeycloakConfigModalProps> = ({
         type: 'success',
         text: `Kết nối thành công tới Keycloak Server (${serverUrl})! Đã đồng bộ toàn bộ danh sách User & Roles.`,
       });
-    } catch (e) {
+    } catch {
       setStatusMsg({ type: 'error', text: 'Không thể kết nối tới Keycloak Server. Vui lòng kiểm tra lại URL & Secret.' });
     } finally {
       setIsSyncing(false);
