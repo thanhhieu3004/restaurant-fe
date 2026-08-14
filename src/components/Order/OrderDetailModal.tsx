@@ -105,28 +105,34 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   // Status badge styling helper
   const getOrderStatusBadge = (status: OrderStatus) => {
     switch (status) {
-      case 'WAITING':
+      case 'WAIT_CONFIRM':
         return (
           <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200">
-            WAITING - Chờ xác nhận
+            Chờ xác nhận
+          </span>
+        );
+      case 'WAITING':
+        return (
+          <span className="px-3 py-1 rounded-full bg-yellow-100 text-yellow-800 text-xs font-bold border border-yellow-200">
+            Đang chờ tiếp nhận
           </span>
         );
       case 'PENDING':
         return (
           <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-bold border border-blue-200">
-            PENDING - Đang phục vụ
+            Đang chuẩn bị & Phục vụ
           </span>
         );
       case 'COMPLETED':
         return (
           <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold border border-emerald-200">
-            COMPLETED - Hoàn thành
+            Đã hoàn thành
           </span>
         );
       case 'CANCELED':
         return (
           <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-xs font-bold border border-rose-200">
-            CANCELED - Đã hủy
+            Đã hủy
           </span>
         );
     }
@@ -134,28 +140,34 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
 
   const getDetailStatusBadge = (status: OrderDetailStatus) => {
     switch (status) {
+      case 'WAIT_CONFIRM':
+        return (
+          <span className="px-2 py-0.5 rounded-full bg-yellow-50 text-yellow-700 border border-yellow-200 text-[10px] font-bold">
+            Chờ xác nhận
+          </span>
+        );
       case 'COOKING':
         return (
           <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
-            COOKING (Đang chế biến)
+            Bếp đang làm
           </span>
         );
       case 'COOKED':
         return (
           <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-            COOKED (Đã xong)
+            Đã nấu xong (Sắp ra món)
           </span>
         );
       case 'SOLD_OUT':
         return (
           <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold">
-            SOLD_OUT (Hết món)
+            Hết món
           </span>
         );
       case 'CANCELED':
         return (
           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
-            CANCELED (Đã hủy)
+            Đã hủy món
           </span>
         );
     }

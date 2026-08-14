@@ -87,32 +87,39 @@ export const OrderList: React.FC = () => {
   // Status badge styling helper
   const renderStatusBadge = (status: OrderStatus) => {
     switch (status) {
-      case 'WAITING':
+      case 'WAIT_CONFIRM':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold border border-amber-200">
             <Clock className="w-3 h-3" />
-            WAITING (Chờ xác nhận)
+            Chờ xác nhận
+          </span>
+        );
+      case 'WAITING':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-yellow-100 text-yellow-800 text-[11px] font-bold border border-yellow-200">
+            <Clock className="w-3 h-3" />
+            Đang chờ tiếp nhận
           </span>
         );
       case 'PENDING':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold border border-blue-200">
             <ChefHat className="w-3 h-3" />
-            PENDING (Đang phục vụ)
+            Đang chuẩn bị & Phục vụ
           </span>
         );
       case 'COMPLETED':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-200">
             <CheckCircle2 className="w-3 h-3" />
-            COMPLETED (Hoàn thành)
+            Đã hoàn thành
           </span>
         );
       case 'CANCELED':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold border border-rose-200">
             <XCircle className="w-3 h-3" />
-            CANCELED (Đã hủy)
+            Đã hủy
           </span>
         );
     }

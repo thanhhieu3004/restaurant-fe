@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { AuthUser, AuthContextType } from '../types/auth';
+import { loginApi, extractUserFromToken } from '../services/authApi';
 
 const AUTH_STORAGE_KEY = 'restaurant_os_auth_user';
 const TOKEN_STORAGE_KEY = 'restaurant_os_auth_token';
+const REFRESH_TOKEN_STORAGE_KEY = 'restaurant_os_refresh_token';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -19,25 +21,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
         const storedUser = localStorage.getItem(AUTH_STORAGE_KEY);
 
-        if (storedToken && storedUser) {
-          const parsedUser: AuthUser = JSON.parse(storedUser);
-          setUser(parsedUser);
+        if (storedToken) {
           setToken(storedToken);
-
-          // Verify with backend API
-          try {
-            const res = await fetch('/api/auth/me', {
-              headers: { Authorization: `Bearer ${storedToken}` },
-            });
-            if (res.ok) {
-              const data = await res.json();
-              if (data.success && data.user) {
-                setUser(data.user);
-                localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
-              }
+          if (storedUser) {
+            try {
+              const parsedUser: AuthUser = JSON.parse(storedUser);
+              setUser(parsedUser);
+            } catch {
+              const extracted = extractUserFromToken(storedToken);
+              setUser(extracted);
             }
-          } catch {
-            // Fallback to cached local user if offline or dev restart
+          } else {
+            const extracted = extractUserFromToken(storedToken);
+            setUser(extracted);
           }
         }
       } catch (err) {
@@ -55,27 +51,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setError(null);
 
     try {
-      const response = await fetch('/api/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ username, password }),
-      });
+      const data = await loginApi(username, password);
 
-      const data = await response.json();
+      const accessToken = data.access_token || data.body?.access_token;
+      const refreshToken = data.refresh_token || data.body?.refresh_token;
 
-      if (!response.ok || !data.success) {
-        const errorMessage = data.message || 'Đăng nhập thất bại. Vui lòng thử lại!';
-        setError(errorMessage);
-        setIsLoading(false);
-        return false;
+      if (!accessToken) {
+        throw new Error(data.message || 'Không nhận được mã xác thực (access_token) từ máy chủ!');
       }
 
-      setUser(data.user);
-      setToken(data.token);
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
-      localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      const extractedUser = extractUserFromToken(accessToken, username);
+
+      setUser(extractedUser);
+      setToken(accessToken);
+
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(extractedUser));
+      localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+      if (refreshToken) {
+        localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
+      }
+
       setIsLoading(false);
       return true;
     } catch (err) {
@@ -95,6 +90,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setToken(null);
       localStorage.removeItem(AUTH_STORAGE_KEY);
       localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
       setIsLoading(false);
     }
   };

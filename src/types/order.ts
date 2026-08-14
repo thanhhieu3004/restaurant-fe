@@ -1,6 +1,22 @@
-export type OrderStatus = 'WAITING' | 'PENDING' | 'COMPLETED' | 'CANCELED';
+export type OrderStatus = 'WAIT_CONFIRM' | 'WAITING' | 'PENDING' | 'COMPLETED' | 'CANCELED';
 
-export type OrderDetailStatus = 'COOKING' | 'COOKED' | 'CANCELED' | 'SOLD_OUT';
+export type OrderDetailStatus = 'WAIT_CONFIRM' | 'COOKING' | 'COOKED' | 'CANCELED' | 'SOLD_OUT';
+
+export const ORDER_STATUS_LABELS_VI: Record<OrderStatus, string> = {
+  WAIT_CONFIRM: 'Chờ xác nhận',
+  WAITING: 'Đang chờ tiếp nhận',
+  PENDING: 'Đang chuẩn bị & Phục vụ',
+  COMPLETED: 'Đã hoàn thành',
+  CANCELED: 'Đã hủy',
+};
+
+export const ORDER_DETAIL_STATUS_LABELS_VI: Record<OrderDetailStatus, string> = {
+  WAIT_CONFIRM: 'Chờ xác nhận',
+  COOKING: 'Bếp đang làm',
+  COOKED: 'Đã nấu xong (Sắp ra món)',
+  CANCELED: 'Đã hủy món',
+  SOLD_OUT: 'Hết món',
+};
 
 // Backend Entity: FoodOrderStatus (WAITING, COMPLETED)
 export type FoodOrderStatus = 'WAITING' | 'COMPLETED';
@@ -72,6 +88,7 @@ export interface FoodOrderWithDetails extends FoodOrder {
 
 // Next valid status transition rules based on backend-context.md
 export const NEXT_VALID_ORDER_STATUSES: Record<OrderStatus, OrderStatus[]> = {
+  WAIT_CONFIRM: ['WAITING', 'PENDING', 'COMPLETED', 'CANCELED'],
   WAITING: ['PENDING', 'COMPLETED', 'CANCELED'],
   PENDING: ['COMPLETED'],
   COMPLETED: [],
@@ -79,6 +96,7 @@ export const NEXT_VALID_ORDER_STATUSES: Record<OrderStatus, OrderStatus[]> = {
 };
 
 export const NEXT_VALID_ORDER_DETAIL_STATUSES: Record<OrderDetailStatus, OrderDetailStatus[]> = {
+  WAIT_CONFIRM: ['COOKING', 'COOKED', 'SOLD_OUT', 'CANCELED'],
   COOKING: ['COOKED', 'SOLD_OUT', 'CANCELED'],
   COOKED: [],
   CANCELED: [],

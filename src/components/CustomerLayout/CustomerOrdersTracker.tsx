@@ -116,10 +116,16 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
 
   const getOrderStatusBadge = (status: OrderStatus | string) => {
     switch (status) {
+      case 'WAIT_CONFIRM':
+        return {
+          label: 'Chờ xác nhận',
+          style: 'bg-amber-100 text-amber-800 border-amber-200',
+          icon: Clock,
+        };
       case 'WAITING':
         return {
           label: 'Đang chờ tiếp nhận',
-          style: 'bg-amber-100 text-amber-800 border-amber-200',
+          style: 'bg-yellow-100 text-yellow-800 border-yellow-200',
           icon: Clock,
         };
       case 'PENDING':
@@ -151,6 +157,12 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
 
   const getItemDetailBadge = (status: OrderDetailStatus | string) => {
     switch (status) {
+      case 'WAIT_CONFIRM':
+        return {
+          label: 'Chờ xác nhận',
+          style: 'bg-yellow-50 text-yellow-700 border-yellow-200',
+          icon: Clock,
+        };
       case 'COOKING':
         return {
           label: 'Bếp đang làm',

@@ -15,7 +15,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import type { KeycloakRole } from '../../types/staff';
 
 export const LoginScreen: React.FC = () => {
   const { login, isLoading, error, clearError } = useAuth();
@@ -29,27 +28,6 @@ export const LoginScreen: React.FC = () => {
     e.preventDefault();
     if (!username.trim() || !password.trim()) return;
     await login(username, password);
-  };
-
-  const handleQuickLogin = async (role: KeycloakRole) => {
-    clearError();
-    let userVal = '';
-    let passVal = '';
-
-    if (role === 'ADMIN') {
-      userVal = 'admin';
-      passVal = 'admin123';
-    } else if (role === 'WAITER') {
-      userVal = 'waiter';
-      passVal = 'waiter123';
-    } else if (role === 'KITCHEN') {
-      userVal = 'kitchen';
-      passVal = 'kitchen123';
-    }
-
-    setUsername(userVal);
-    setPassword(passVal);
-    await login(userVal, passVal);
   };
 
   return (
@@ -251,79 +229,57 @@ export const LoginScreen: React.FC = () => {
                 )}
               </button>
             </form>
+
+            {/* Quick Demo Credentials */}
+            <div className="mt-6 pt-5 border-t border-slate-100">
+              <p className="text-xs font-semibold text-slate-700 mb-2.5 flex items-center justify-between">
+                <span>Tài khoản thử nghiệm nhanh:</span>
+                <span className="text-[10px] text-blue-600 font-normal">Click để đăng nhập</span>
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearError();
+                    setUsername('admin');
+                    setPassword('admin123');
+                    login('admin', 'admin123');
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 font-bold text-[11px] transition-all text-center cursor-pointer"
+                >
+                  👑 Admin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearError();
+                    setUsername('waiter');
+                    setPassword('waiter123');
+                    login('waiter', 'waiter123');
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-bold text-[11px] transition-all text-center cursor-pointer"
+                >
+                  🍽️ Waiter
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearError();
+                    setUsername('kitchen');
+                    setPassword('kitchen123');
+                    login('kitchen', 'kitchen123');
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 font-bold text-[11px] transition-all text-center cursor-pointer"
+                >
+                  👨‍🍳 Kitchen
+                </button>
+              </div>
+            </div>
           </div>
 
-          {/* Quick Demo Role Picker Section */}
-          <div className="mt-8 pt-6 border-t border-slate-100 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                ⚡ Đăng nhập nhanh theo Role (Demo):
-              </span>
-              <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded font-medium">
-                1-Click Auto Fill
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {/* ADMIN Quick Card */}
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('ADMIN')}
-                disabled={isLoading}
-                className="p-2.5 rounded-xl border border-purple-200 bg-purple-50/50 hover:bg-purple-100/80 hover:border-purple-300 transition-all text-left cursor-pointer group"
-              >
-                <div className="flex items-center gap-1.5 text-purple-800 font-bold text-xs">
-                  <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-                  <span>ADMIN</span>
-                </div>
-                <p className="text-[11px] text-purple-600/80 mt-0.5 truncate">
-                  Quản lý tổng quan
-                </p>
-                <p className="text-[10px] text-slate-400 mt-1 font-mono">
-                  admin / admin123
-                </p>
-              </button>
-
-              {/* WAITER Quick Card */}
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('WAITER')}
-                disabled={isLoading}
-                className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-100/80 hover:border-emerald-300 transition-all text-left cursor-pointer group"
-              >
-                <div className="flex items-center gap-1.5 text-emerald-800 font-bold text-xs">
-                  <Utensils className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>WAITER</span>
-                </div>
-                <p className="text-[11px] text-emerald-600/80 mt-0.5 truncate">
-                  Phục vụ & POS
-                </p>
-                <p className="text-[10px] text-slate-400 mt-1 font-mono">
-                  waiter / waiter123
-                </p>
-              </button>
-
-              {/* KITCHEN Quick Card */}
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('KITCHEN')}
-                disabled={isLoading}
-                className="p-2.5 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-100/80 hover:border-amber-300 transition-all text-left cursor-pointer group"
-              >
-                <div className="flex items-center gap-1.5 text-amber-800 font-bold text-xs">
-                  <ChefHat className="w-3.5 h-3.5 text-amber-600" />
-                  <span>KITCHEN</span>
-                </div>
-                <p className="text-[11px] text-amber-600/80 mt-0.5 truncate">
-                  Bếp KDS
-                </p>
-                <p className="text-[10px] text-slate-400 mt-1 font-mono">
-                  kitchen / kitchen123
-                </p>
-              </button>
-            </div>
-
-            <p className="text-[11px] text-slate-400 text-center pt-2">
+          {/* Footer Notice */}
+          <div className="mt-8 pt-6 border-t border-slate-100">
+            <p className="text-[11px] text-slate-400 text-center">
               🔒 Hệ thống nội bộ không hỗ trợ đăng ký công khai. Nếu quên mật khẩu, vui lòng liên hệ quản trị viên cơ sở.
             </p>
           </div>

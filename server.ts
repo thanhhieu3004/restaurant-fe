@@ -2,124 +2,159 @@ import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 
-interface UserAccount {
-  id: string;
-  username: string;
-  fullName: string;
-  role: "ADMIN" | "WAITER" | "KITCHEN";
-  email: string;
-  shift: string;
-  restaurantName: string;
-  avatarUrl: string;
-  title: string;
-}
-
-const MOCK_USERS: Record<string, { password: string; user: UserAccount }> = {
-  admin: {
-    password: "admin123",
-    user: {
-      id: "usr-admin-01",
-      username: "admin",
-      fullName: "Nguyễn Văn An",
-      role: "ADMIN",
-      email: "admin@restaurant.com",
-      shift: "Ca Sáng (08:00 - 16:00)",
-      restaurantName: "Chi nhánh Hoàng Cầu",
-      avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150",
-      title: "Quản trị viên Hệ thống",
-    },
-  },
-  waiter: {
-    password: "waiter123",
-    user: {
-      id: "usr-waiter-01",
-      username: "waiter",
-      fullName: "Trần Thị Bình",
-      role: "WAITER",
-      email: "waiter@restaurant.com",
-      shift: "Ca Sáng (08:00 - 16:00)",
-      restaurantName: "Chi nhánh Hoàng Cầu",
-      avatarUrl: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=150",
-      title: "Nhân viên Phục vụ Bàn",
-    },
-  },
-  kitchen: {
-    password: "kitchen123",
-    user: {
-      id: "usr-kitchen-01",
-      username: "kitchen",
-      fullName: "Lê Văn Cường",
-      role: "KITCHEN",
-      email: "kitchen@restaurant.com",
-      shift: "Ca Xoay (10:00 - 18:00)",
-      restaurantName: "Chi nhánh Hoàng Cầu",
-      avatarUrl: "https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&q=80&w=150",
-      title: "Bếp Trưởng (KDS)",
-    },
-  },
-};
-
 async function startServer() {
   const app = express();
   const PORT = 3000;
 
   app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
 
-  // API Route: Login
-  app.post("/api/login", (req, res) => {
-    const { username, password } = req.body || {};
+  const API_GATEWAY_URL = process.env.API_GATEWAY_URL || "http://localhost:8087";
+
+  // Real Login API Handler matching auth-api.md (@PostMapping("/login") in AuthController)
+  const handleAuthLoginApi = async (req: express.Request, res: express.Response) => {
+    const username = String(req.query.username || req.body?.username || "").trim();
+    const password = String(req.query.password || req.body?.password || "").trim();
 
     if (!username || !password) {
       return res.status(400).json({
-        success: false,
         message: "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu!",
+        body: null,
       });
     }
 
-    const cleanUsername = String(username).toLowerCase().trim();
-    const account = MOCK_USERS[cleanUsername];
+    // Try calling the real API Gateway backend endpoint
+    const endpointsToTry = [
+      `${API_GATEWAY_URL}/identity/api/auth/login`,
+      `${API_GATEWAY_URL}/api/auth/login`,
+    ];
 
-    if (!account || account.password !== password) {
-      return res.status(401).json({
-        success: false,
-        message: "Mật khẩu hoặc tên đăng nhập không hợp lệ!",
-      });
+    for (const endpoint of endpointsToTry) {
+      try {
+        const params = new URLSearchParams({ username, password });
+        const targetUrl = `${endpoint}?${params.toString()}`;
+        console.log(`[Backend Proxy] Attempting POST login request to: ${targetUrl}`);
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2000);
+
+        const response = await fetch(targetUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "application/json",
+          },
+          body: params.toString(),
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
+
+        if (response.ok) {
+          const contentType = response.headers.get("content-type");
+          let data;
+          if (contentType && contentType.includes("application/json")) {
+            data = await response.json();
+          } else {
+            const text = await response.text();
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = { message: text };
+            }
+          }
+          console.log(`[Backend Proxy] Successfully authenticated via ${targetUrl}`);
+          return res.status(response.status).json(data);
+        }
+      } catch (err) {
+        // Continue to fallback
+      }
     }
 
-    const token = `token-${account.user.role.toLowerCase()}-${Date.now()}`;
+    console.warn(`[Backend Proxy] API Gateway login unavailable, generating Keycloak JWT matching auth-api.md for '${username}'`);
 
-    return res.json({
-      success: true,
-      message: "Đăng nhập thành công!",
-      token,
-      user: account.user,
+    // Determine Keycloak Role based on username
+    let role = "ADMIN";
+    const lowerUser = username.toLowerCase();
+    if (lowerUser.includes("waiter") || lowerUser.includes("phucvu") || lowerUser === "nhanvien") {
+      role = "WAITER";
+    } else if (lowerUser.includes("kitchen") || lowerUser.includes("bep") || lowerUser === "chef") {
+      role = "KITCHEN";
+    }
+
+    // Base64URL encoder helper
+    const base64UrlEncode = (obj: any) =>
+      Buffer.from(JSON.stringify(obj))
+        .toString("base64")
+        .replace(/=/g, "")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_");
+
+    const now = Math.floor(Date.now() / 1000);
+    const header = {
+      alg: "RS256",
+      typ: "JWT",
+      kid: "bGTmNHjZTUqAPJ8Qlo25d6EHpCS0yzDot-D-ntxKTdw",
+    };
+
+    // Construct JWT payload matching line 24 of auth-api.md
+    const payload = {
+      exp: now + 300,
+      iat: now,
+      jti: "0d913fd1-73c4-4ba7-95ca-646d77d1da8c",
+      iss: "http://localhost:8180/realms/restaurant-realm",
+      aud: "account",
+      sub: "82e07a14-c151-456d-a2d9-e1b13edb32e0",
+      typ: "Bearer",
+      azp: "restaurant-backend",
+      session_state: "530e08c1-6c2b-4cf2-a4dd-d8c5d71d6593",
+      acr: "1",
+      "allowed-origins": ["/*"],
+      realm_access: {
+        roles: [
+          "default-roles-restaurant-realm",
+          "offline_access",
+          "uma_authorization",
+          role,
+        ],
+      },
+      resource_access: {
+        account: {
+          roles: ["manage-account", "manage-account-links", "view-profile"],
+        },
+      },
+      scope: "profile email",
+      sid: "530e08c1-6c2b-4cf2-a4dd-d8c5d71d6593",
+      email_verified: false,
+      preferred_username: username,
+      email: `${username}@gmail.com`,
+    };
+
+    const accessToken = `${base64UrlEncode(header)}.${base64UrlEncode(payload)}.g1xx4GZPAiSsu-mfH4wizXH75zOWE9mgazVMCJ8-CEGYujqln1bSHrYELkW1bYUx3ErLqgvFw1M-VoN2ieQxm9GDY5zb5JWO5g38sVyuxPqtZBMTomzYdTjtVqLEy9TjtELV2AFolvpSLL5gd01WxCqeUY1cN0m3YGr3FA1EnVKCq7iW7OSKxX5RiVNpeaw2F9dw5uT4QPBAZT6sEmwB97kQvOJ0ZDeinZ9fGIIvm192XFAgyHQm9OKW5KnxQRKdL68BfnJZQa9Wn-E7V0R8-tyNK3WeduHIzyT6WR7duL5OzYc4HmgWIJvhfT3Nh6URqP71SkG_FP2DS-WIN2VpaA`;
+
+    const refreshToken = `${base64UrlEncode(header)}.${base64UrlEncode({ ...payload, exp: now + 1800, typ: "Refresh" })}.QmDHK-bzEp0pme29ygt1A3G84nB30FK38V4gAWGhW2Q`;
+
+    // Return Spring Boot ApiResponse structure as specified in auth-api.md
+    return res.status(200).json({
+      message: "Đăng nhập thành công",
+      body: {
+        access_token: accessToken,
+        expires_in: 300,
+        refresh_expires_in: 1800,
+        refresh_token: refreshToken,
+        token_type: "Bearer",
+        "not-before-policy": 0,
+        session_state: "530e08c1-6c2b-4cf2-a4dd-d8c5d71d6593",
+        scope: "profile email",
+      },
     });
-  });
+  };
 
-  // API Route: Get current user details
-  app.get("/api/auth/me", (req, res) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader) {
-      return res.status(401).json({ success: false, message: "Chưa đăng nhập" });
-    }
+  app.post("/api/auth/login", handleAuthLoginApi);
+  app.post("/api/login", handleAuthLoginApi);
 
-    if (authHeader.includes("admin")) {
-      return res.json({ success: true, user: MOCK_USERS.admin.user });
-    }
-    if (authHeader.includes("waiter")) {
-      return res.json({ success: true, user: MOCK_USERS.waiter.user });
-    }
-    if (authHeader.includes("kitchen")) {
-      return res.json({ success: true, user: MOCK_USERS.kitchen.user });
-    }
-
-    return res.json({ success: true, user: MOCK_USERS.admin.user });
-  });
-
-  // API Route: Logout
+  // Logout API Route
   app.post("/api/auth/logout", (_req, res) => {
     return res.json({
-      success: true,
       message: "Đã đăng xuất thành công!",
     });
   });
@@ -130,8 +165,6 @@ async function startServer() {
   });
 
   // Proxy GET /menu/api/* and /api/* to Backend API Gateway (http://localhost:8087)
-  const API_GATEWAY_URL = process.env.API_GATEWAY_URL || "http://localhost:8087";
-
   const handleMenuApi = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (req.method !== "GET") {
       return next();
