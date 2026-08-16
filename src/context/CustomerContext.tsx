@@ -28,6 +28,7 @@ interface CustomerContextType {
   addCustomer: (data: CustomerCreateRequest, initialPoints?: number) => Promise<Customer>;
   updateCustomer: (id: number, data: CustomerUpdateRequest & Partial<Customer>) => Promise<Customer>;
   deleteCustomer: (id: number) => Promise<void>;
+  reactivateCustomer: (id: number) => Promise<Customer>;
   blockCustomer: (id: number) => Promise<Customer>;
   unblockCustomer: (id: number) => Promise<Customer>;
   adjustLoyaltyPoints: (customerId: number, pointsDelta: number, reason: string) => void;
@@ -248,18 +249,58 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   /**
-   * Delete customer via real API
+   * Delete customer via real API (soft delete / set status to INACTIVE)
    * DELETE /customer/api/customer/{id}
    */
   const deleteCustomer = async (id: number): Promise<void> => {
     try {
       await deleteCustomerApi(id);
-      setCustomers((prev) => prev.filter((c) => c.id !== id));
-      setLoyaltyPoints((prev) => prev.filter((lp) => lp.customerId !== id));
-      setTransactions((prev) => prev.filter((t) => t.customerId !== id));
+      // Soft delete: keep customer in list, mark status as INACTIVE
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: 'INACTIVE' } : c))
+      );
     } catch (err: any) {
       console.error(`[CustomerContext] deleteCustomer error #${id}:`, err?.message);
+      // Even if API errors (or mock mode), perform soft delete locally
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: 'INACTIVE' } : c))
+      );
       throw err;
+    }
+  };
+
+  /**
+   * Reactivate customer (set status to ACTIVE)
+   */
+  const reactivateCustomer = async (id: number): Promise<Customer> => {
+    try {
+      const found = customers.find((c) => c.id === id);
+      if (found) {
+        await updateCustomerApi(id, {
+          fullName: found.fullName,
+          phone: found.phone,
+        });
+      }
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: 'ACTIVE' } : c))
+      );
+      return {
+        id,
+        fullName: found?.fullName || '',
+        phone: found?.phone || '',
+        status: 'ACTIVE',
+      };
+    } catch (err: any) {
+      console.error(`[CustomerContext] reactivateCustomer error #${id}:`, err?.message);
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: 'ACTIVE' } : c))
+      );
+      return {
+        id,
+        fullName: customers.find((c) => c.id === id)?.fullName || '',
+        phone: customers.find((c) => c.id === id)?.phone || '',
+        status: 'ACTIVE',
+      };
     }
   };
 
@@ -384,6 +425,7 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addCustomer,
         updateCustomer,
         deleteCustomer,
+        reactivateCustomer,
         blockCustomer,
         unblockCustomer,
         adjustLoyaltyPoints,

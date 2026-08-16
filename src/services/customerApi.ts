@@ -4,6 +4,7 @@ import type {
   CustomerUpdateRequest,
   ApiResponse,
 } from '../types/customer';
+import { fetchWithAuth } from './apiClient';
 
 const TOKEN_STORAGE_KEY = 'restaurant_os_auth_token';
 
@@ -66,7 +67,7 @@ async function handleApiResponse<T>(
  * Spring Boot: CustomerController.findAll() -> ResponseEntity<ApiResponse<List<CustomerEntity>>>
  */
 export async function getAllCustomersApi(): Promise<ApiResponse<CustomerEntity[]>> {
-  const response = await fetch('/customer/api/customer', {
+  const response = await fetchWithAuth('/customer/api/customer', {
     method: 'GET',
     headers: getAuthHeaders(false),
   });
@@ -85,7 +86,7 @@ export async function getAllCustomersApi(): Promise<ApiResponse<CustomerEntity[]
 export async function getCustomerByIdApi(
   id: number
 ): Promise<ApiResponse<CustomerEntity>> {
-  const response = await fetch(`/customer/api/customer/${id}`, {
+  const response = await fetchWithAuth(`/customer/api/customer/${id}`, {
     method: 'GET',
     headers: getAuthHeaders(false),
   });
@@ -110,7 +111,7 @@ export async function createCustomerApi(
     phone: request.phone.trim(),
   };
 
-  const response = await fetch('/customer/api/customer', {
+  const response = await fetchWithAuth('/customer/api/customer', {
     method: 'POST',
     headers: getAuthHeaders(true),
     body: JSON.stringify(payload),
@@ -136,7 +137,7 @@ export async function updateCustomerApi(
     fullName: request.fullName.trim(),
   };
 
-  const response = await fetch(`/customer/api/customer/${id}`, {
+  const response = await fetchWithAuth(`/customer/api/customer/${id}`, {
     method: 'PUT',
     headers: getAuthHeaders(true),
     body: JSON.stringify(payload),
@@ -156,7 +157,7 @@ export async function updateCustomerApi(
 export async function deleteCustomerApi(
   id: number
 ): Promise<ApiResponse<CustomerEntity>> {
-  const response = await fetch(`/customer/api/customer/${id}`, {
+  const response = await fetchWithAuth(`/customer/api/customer/${id}`, {
     method: 'DELETE',
     headers: getAuthHeaders(false),
   });
@@ -176,13 +177,13 @@ export async function blockCustomerApi(
   id: number
 ): Promise<ApiResponse<CustomerEntity>> {
   // Thử gửi dạng path /block/${id} hoặc /block?id=${id}
-  let response = await fetch(`/customer/api/customer/block/${id}`, {
+  let response = await fetchWithAuth(`/customer/api/customer/block/${id}`, {
     method: 'POST',
     headers: getAuthHeaders(false),
   });
 
   if (response.status === 404 || response.status === 405) {
-    response = await fetch(`/customer/api/customer/block?id=${id}`, {
+    response = await fetchWithAuth(`/customer/api/customer/block?id=${id}`, {
       method: 'POST',
       headers: getAuthHeaders(false),
     });
@@ -202,13 +203,13 @@ export async function blockCustomerApi(
 export async function unblockCustomerApi(
   id: number
 ): Promise<ApiResponse<CustomerEntity>> {
-  let response = await fetch(`/customer/api/customer/unblock/${id}`, {
+  let response = await fetchWithAuth(`/customer/api/customer/unblock/${id}`, {
     method: 'POST',
     headers: getAuthHeaders(false),
   });
 
   if (response.status === 404 || response.status === 405) {
-    response = await fetch(`/customer/api/customer/unblock?id=${id}`, {
+    response = await fetchWithAuth(`/customer/api/customer/unblock?id=${id}`, {
       method: 'POST',
       headers: getAuthHeaders(false),
     });

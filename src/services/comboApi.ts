@@ -1,3 +1,5 @@
+import { fetchWithAuth } from './apiClient';
+
 export interface ApiResponse<T> {
   message: string;
   body: T;
@@ -59,7 +61,7 @@ function getAuthHeaders(): HeadersInit {
  * Response: ResponseEntity<ApiResponse<List<ComboDto>>>
  */
 export async function getCombosDtoApi(): Promise<ApiResponse<ComboDto[]>> {
-  const response = await fetch('/menu/api/combo', {
+  const response = await fetchWithAuth('/menu/api/combo', {
     method: 'GET',
     headers: getAuthHeaders(),
   });
@@ -100,7 +102,7 @@ export async function getCombosDtoApi(): Promise<ApiResponse<ComboDto[]>> {
 export async function createComboApi(
   request: ComboCreateRequest
 ): Promise<ApiResponse<ComboDto>> {
-  const response = await fetch('/menu/api/combo', {
+  const response = await fetchWithAuth('/menu/api/combo', {
     method: 'POST',
     headers: getAuthHeaders(),
     body: JSON.stringify({
@@ -134,7 +136,7 @@ export async function updateComboApi(
   id: number,
   request: ComboUpdateRequest
 ): Promise<ApiResponse<ComboDto>> {
-  const response = await fetch(`/menu/api/combo/${id}`, {
+  const response = await fetchWithAuth(`/menu/api/combo/${id}`, {
     method: 'PUT',
     headers: getAuthHeaders(),
     body: JSON.stringify({
@@ -164,7 +166,7 @@ export async function updateComboApi(
  * Response: ResponseEntity<ApiResponse<Void>>
  */
 export async function deleteComboApi(comboId: number): Promise<ApiResponse<void>> {
-  const response = await fetch(`/menu/api/combo/${comboId}`, {
+  const response = await fetchWithAuth(`/menu/api/combo/${comboId}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });

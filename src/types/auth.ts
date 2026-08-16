@@ -41,12 +41,16 @@ export interface AuthUser {
   tokenPayload?: JwtPayload;
   tokenExpiresAt?: number;
   tokenIssuedAt?: number;
+  refreshTokenExpiresAt?: number;
 }
 
 export interface AuthContextType {
   user: AuthUser | null;
   token: string | null;
+  refreshTokenString: string | null;
+  refreshTokenExpiresAt: number | null;
   tokenPayload: JwtPayload | null;
+  refreshTokenPayload: JwtPayload | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;

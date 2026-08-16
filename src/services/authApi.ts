@@ -43,6 +43,28 @@ export function parseJwtPayload(token: string): JwtPayload | null {
 }
 
 /**
+ * Calculates refresh token expiration timestamp (in milliseconds)
+ * 1. Checks refresh_expires_in (seconds) from login/refresh response
+ * 2. Parses exp claim from refreshToken JWT payload
+ * 3. Fallback to default timeout
+ */
+export function calculateRefreshTokenExpiresAt(
+  refreshToken?: string | null,
+  refreshExpiresInSeconds?: number | null
+): number | null {
+  if (typeof refreshExpiresInSeconds === 'number' && refreshExpiresInSeconds > 0) {
+    return Date.now() + refreshExpiresInSeconds * 1000;
+  }
+  if (refreshToken) {
+    const payload = parseJwtPayload(refreshToken);
+    if (payload?.exp && typeof payload.exp === 'number') {
+      return payload.exp * 1000;
+    }
+  }
+  return null;
+}
+
+/**
  * Normalizes and extracts Keycloak roles from token claims
  */
 export function extractRolesFromPayload(payload: JwtPayload): {

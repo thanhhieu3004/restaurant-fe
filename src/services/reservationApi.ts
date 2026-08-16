@@ -4,6 +4,7 @@ import type {
   ReserveTableRequest,
   ReserveEntity,
 } from '../types/reservation';
+import { fetchWithAuth } from './apiClient';
 
 const TOKEN_STORAGE_KEY = 'restaurant_os_auth_token';
 const AUTH_STORAGE_KEY = 'restaurant_os_auth_user';
@@ -105,7 +106,7 @@ export async function reserveTableApi(
     ...(request.note !== undefined && { note: request.note.trim() }),
   };
 
-  const response = await fetch('/reservation/api/reservation/reserve', {
+  const response = await fetchWithAuth('/reservation/api/reservation/reserve', {
     method: 'POST',
     headers: getReservationHeaders(userId, true),
     body: JSON.stringify(payload),
@@ -128,7 +129,7 @@ export async function findAllReservationsApi(
     size: String(size),
   });
 
-  const response = await fetch(`/reservation/api/reservation?${params.toString()}`, {
+  const response = await fetchWithAuth(`/reservation/api/reservation?${params.toString()}`, {
     method: 'GET',
     headers: getReservationHeaders(),
   });
@@ -147,7 +148,7 @@ export async function findAllReservationsApi(
 export async function getReservationByIdApi(
   id: number
 ): Promise<ApiResponse<ReserveEntity>> {
-  const response = await fetch(`/reservation/api/reservation/${id}`, {
+  const response = await fetchWithAuth(`/reservation/api/reservation/${id}`, {
     method: 'GET',
     headers: getReservationHeaders(),
   });
@@ -168,7 +169,7 @@ export async function checkinReservationApi(
   id: number,
   userId?: string
 ): Promise<ApiResponse<ReserveEntity>> {
-  const response = await fetch(`/reservation/api/reservation/checkin/${id}`, {
+  const response = await fetchWithAuth(`/reservation/api/reservation/checkin/${id}`, {
     method: 'POST',
     headers: getReservationHeaders(userId, false),
   });
@@ -189,7 +190,7 @@ export async function findReservationsByRestaurantIdApi(
     size: String(size),
   });
 
-  const response = await fetch(
+  const response = await fetchWithAuth(
     `/reservation/api/reservation/restaurant/${restaurantId}?${params.toString()}`,
     {
       method: 'GET',
@@ -213,7 +214,7 @@ export async function cancelReservationApi(
   id: number,
   userId?: string
 ): Promise<ApiResponse<ReserveEntity>> {
-  const response = await fetch(`/reservation/api/reservation/cancel/${id}`, {
+  const response = await fetchWithAuth(`/reservation/api/reservation/cancel/${id}`, {
     method: 'POST',
     headers: getReservationHeaders(userId, false),
   });
@@ -233,7 +234,7 @@ export async function findReservationsByCustomerPhoneApi(
   customerPhone: string
 ): Promise<ApiResponse<ReserveEntity[]>> {
   const cleanPhone = encodeURIComponent(customerPhone.trim());
-  const response = await fetch(`/reservation/api/reservation/customer/${cleanPhone}`, {
+  const response = await fetchWithAuth(`/reservation/api/reservation/customer/${cleanPhone}`, {
     method: 'GET',
     headers: getReservationHeaders(),
   });

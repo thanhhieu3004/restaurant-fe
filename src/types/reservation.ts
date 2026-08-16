@@ -1,4 +1,10 @@
-export type ReserveStatus = 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED';
+export type ReserveStatus =
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'SEATED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+  | 'CHECKED_IN';
 
 export interface ApiResponse<T> {
   message: string;

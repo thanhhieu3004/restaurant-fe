@@ -1,8 +1,17 @@
-export type OrderStatus = 'WAIT_CONFIRM' | 'WAITING' | 'PENDING' | 'COMPLETED' | 'CANCELED';
+export type OrderStatus = 'DINING' | 'WAIT_CONFIRM' | 'WAITING' | 'PENDING' | 'COMPLETED' | 'CANCELED';
 
-export type OrderDetailStatus = 'WAIT_CONFIRM' | 'COOKING' | 'COOKED' | 'CANCELED' | 'SOLD_OUT';
+export type OrderDetailStatus =
+  | 'PENDING'
+  | 'COOKING'
+  | 'DONE'
+  | 'SERVED'
+  | 'CANCELED'
+  | 'WAIT_CONFIRM'
+  | 'COOKED'
+  | 'SOLD_OUT';
 
 export const ORDER_STATUS_LABELS_VI: Record<OrderStatus, string> = {
+  DINING: 'Đang dùng bữa',
   WAIT_CONFIRM: 'Chờ xác nhận',
   WAITING: 'Đang chờ tiếp nhận',
   PENDING: 'Đang chuẩn bị & Phục vụ',
@@ -11,10 +20,13 @@ export const ORDER_STATUS_LABELS_VI: Record<OrderStatus, string> = {
 };
 
 export const ORDER_DETAIL_STATUS_LABELS_VI: Record<OrderDetailStatus, string> = {
-  WAIT_CONFIRM: 'Chờ xác nhận',
-  COOKING: 'Bếp đang làm',
-  COOKED: 'Đã nấu xong (Sắp ra món)',
+  PENDING: 'Chờ nấu',
+  COOKING: 'Đang nấu',
+  DONE: 'Đã nấu xong',
+  SERVED: 'Đã phục vụ',
   CANCELED: 'Đã hủy món',
+  WAIT_CONFIRM: 'Chờ xác nhận',
+  COOKED: 'Đã nấu xong (Sắp ra món)',
   SOLD_OUT: 'Hết món',
 };
 

@@ -151,9 +151,9 @@ export const TableList: React.FC = () => {
           badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
           dotClass: 'bg-purple-500',
         };
-      case 'MAINTENANCE':
+      case 'BLOCKED':
         return {
-          label: 'Đang Bảo Trì',
+          label: 'Đang Khóa / Tạm Ngừng',
           badgeClass: 'bg-slate-100 text-slate-600 border-slate-200',
           dotClass: 'bg-slate-400',
         };
@@ -225,7 +225,7 @@ export const TableList: React.FC = () => {
               Chi nhánh
             </label>
             <select
-              value={selectedRestaurantId}
+              value={selectedRestaurantId ?? ''}
               onChange={(e) => {
                 setSelectedRestaurantId(Number(e.target.value));
                 setSelectedFloorFilter('ALL');
@@ -313,7 +313,7 @@ export const TableList: React.FC = () => {
               <option value="OCCUPIED">🔴 Đang Có Khách</option>
               <option value="RESERVED">🟡 Đã Đặt Trước</option>
               <option value="DIRTY">🟣 Cần Dọn Dẹp</option>
-              <option value="MAINTENANCE">⚪ Đang Bảo Trì</option>
+              <option value="BLOCKED">⚪ Đang Khóa / Tạm Ngừng</option>
             </select>
           </div>
 

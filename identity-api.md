@@ -6,8 +6,11 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
     http
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
-            .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/identity/login").permitAll()
+            .pathMatchers("/identity/api/identity/refresh").permitAll()
+            .pathMatchers("/identity/api/identity/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()

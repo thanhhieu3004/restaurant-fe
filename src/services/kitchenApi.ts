@@ -1,4 +1,5 @@
 import type { DetailStatus, FoodOrderStatus } from '../types/order';
+import { fetchWithAuth } from './apiClient';
 
 export interface FoodOrderDetailId {
   foodOrderId: number;
@@ -85,7 +86,7 @@ export const cookFoodApi = async (
       orderId: String(orderId),
     });
 
-    const res = await fetch(`${BASE_URL}/detail/cook?${params.toString()}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/detail/cook?${params.toString()}`, {
       method: 'POST',
       headers: getAuthHeaders(),
     });
@@ -126,7 +127,7 @@ export const soldOutFoodApi = async (
       orderId: String(orderId),
     });
 
-    const res = await fetch(`${BASE_URL}/detail/sold-out?${params.toString()}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/detail/sold-out?${params.toString()}`, {
       method: 'POST',
       headers: getAuthHeaders(),
     });
@@ -167,7 +168,7 @@ export const cancelFoodApi = async (
       orderId: String(orderId),
     });
 
-    const res = await fetch(`${BASE_URL}/detail/cancel?${params.toString()}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/detail/cancel?${params.toString()}`, {
       method: 'POST',
       headers: getAuthHeaders(),
     });
@@ -200,7 +201,7 @@ export const fetchFoodOrdersByRestaurantApi = async (
   restaurantId: number
 ): Promise<ApiFetchResult<FoodOrderDto[]>> => {
   try {
-    const res = await fetch(`${BASE_URL}/restaurant/${restaurantId}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/restaurant/${restaurantId}`, {
       method: 'GET',
       headers: getAuthHeaders(),
     });

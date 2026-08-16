@@ -1,3 +1,5 @@
+import { fetchWithAuth } from './apiClient';
+
 export interface InvoiceDetailDto {
   invoiceId: number;
   orderId: number;
@@ -33,7 +35,7 @@ export async function fetchInvoicesByCustomerPhone(
   const cleanPhone = customerPhone.replace(/\s+/g, '');
   const url = `/payment/api/invoice/customer/${encodeURIComponent(cleanPhone)}`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithAuth(url, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -43,7 +45,7 @@ export async function fetchInvoicesByCustomerPhone(
   if (!response.ok) {
     // Try fallback path if proxy routing uses /api/invoice
     const fallbackUrl = `/api/invoice/customer/${encodeURIComponent(cleanPhone)}`;
-    const fbResponse = await fetch(fallbackUrl, {
+    const fbResponse = await fetchWithAuth(fallbackUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });
@@ -69,7 +71,7 @@ export async function fetchInvoicesByCustomerPhone(
  */
 export async function cancelInvoiceApi(invoiceId: number): Promise<boolean> {
   const url = `/payment/api/invoice/${invoiceId}`;
-  const response = await fetch(url, {
+  const response = await fetchWithAuth(url, {
     method: 'DELETE',
     headers: {
       Accept: 'application/json',

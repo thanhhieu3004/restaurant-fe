@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Shield,
   KeyRound,
@@ -26,26 +26,59 @@ export const TokenPayloadInspectorModal: React.FC<TokenPayloadInspectorModalProp
   isOpen,
   onClose,
 }) => {
-  const { user, token, tokenPayload } = useAuth();
+  const { user, token, tokenPayload, refreshTokenString, refreshTokenExpiresAt, refreshTokenPayload } = useAuth();
   const [activeView, setActiveView] = useState<'claims' | 'routes' | 'backend' | 'raw'>('claims');
   const [copied, setCopied] = useState<boolean>(false);
+  const [currentTime, setCurrentTime] = useState<number>(Date.now());
+
+  // Update countdown clock every second when modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const interval = setInterval(() => setCurrentTime(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleCopyRaw = () => {
-    if (tokenPayload) {
-      navigator.clipboard.writeText(JSON.stringify(tokenPayload, null, 2));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    const exportData = {
+      accessTokenPayload: tokenPayload,
+      refreshTokenPayload: refreshTokenPayload,
+      refreshTokenExpiresAt: refreshTokenExpiresAt ? new Date(refreshTokenExpiresAt).toISOString() : null,
+    };
+    navigator.clipboard.writeText(JSON.stringify(exportData, null, 2));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const calculateExpiresIn = () => {
     if (!tokenPayload?.exp) return 'Không xác định';
-    const diff = tokenPayload.exp * 1000 - Date.now();
+    const diff = tokenPayload.exp * 1000 - currentTime;
     if (diff <= 0) return 'Đã hết hạn (Expired)';
     const minutes = Math.floor(diff / 60000);
     const seconds = Math.floor((diff % 60000) / 1000);
+    return `${minutes} phút ${seconds} giây`;
+  };
+
+  const calculateRefreshTokenExpiresIn = () => {
+    if (!refreshTokenExpiresAt) {
+      if (refreshTokenPayload?.exp) {
+        const diff = refreshTokenPayload.exp * 1000 - currentTime;
+        if (diff <= 0) return 'Đã hết hạn (Sẽ tự động logout)';
+        const minutes = Math.floor(diff / 60000);
+        const seconds = Math.floor((diff % 60000) / 1000);
+        return `${minutes}m ${seconds}s`;
+      }
+      return 'Không giới hạn';
+    }
+    const diff = refreshTokenExpiresAt - currentTime;
+    if (diff <= 0) return 'Đã hết hạn (Tự động đăng xuất)';
+    const hours = Math.floor(diff / 3600000);
+    const minutes = Math.floor((diff % 3600000) / 60000);
+    const seconds = Math.floor((diff % 60000) / 1000);
+    if (hours > 0) {
+      return `${hours} giờ ${minutes} phút ${seconds} giây`;
+    }
     return `${minutes} phút ${seconds} giây`;
   };
 
@@ -146,7 +179,7 @@ export const TokenPayloadInspectorModal: React.FC<TokenPayloadInspectorModalProp
           {activeView === 'claims' && (
             <div className="space-y-5">
               {/* Quick Summary Banner */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 rounded-xl bg-white border border-[#E3D9D2] shadow-2xs">
                   <span className="text-[11px] font-semibold text-[#8C7E78] uppercase">
                     Role đã xác thực
@@ -164,7 +197,7 @@ export const TokenPayloadInspectorModal: React.FC<TokenPayloadInspectorModalProp
 
                 <div className="p-4 rounded-xl bg-white border border-[#E3D9D2] shadow-2xs">
                   <span className="text-[11px] font-semibold text-[#8C7E78] uppercase">
-                    Thời hạn Token (exp)
+                    Hạn Access Token (exp)
                   </span>
                   <div className="mt-1 flex items-center gap-1.5 text-amber-700 font-bold text-sm">
                     <Clock className="w-4 h-4 text-amber-600" />
@@ -174,6 +207,21 @@ export const TokenPayloadInspectorModal: React.FC<TokenPayloadInspectorModalProp
                     {tokenPayload?.exp
                       ? new Date(tokenPayload.exp * 1000).toLocaleTimeString('vi-VN')
                       : 'Không xác định'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-white border border-[#E3D9D2] shadow-2xs">
+                  <span className="text-[11px] font-semibold text-rose-700 uppercase">
+                    Hạn Refresh (Tự Đăng Xuất)
+                  </span>
+                  <div className="mt-1 flex items-center gap-1.5 text-rose-700 font-bold text-sm">
+                    <Clock className="w-4 h-4 text-rose-600" />
+                    <span>{calculateRefreshTokenExpiresIn()}</span>
+                  </div>
+                  <p className="text-[11px] text-[#7A6E68] mt-1">
+                    {refreshTokenExpiresAt
+                      ? new Date(refreshTokenExpiresAt).toLocaleTimeString('vi-VN')
+                      : 'Theo phiên Keycloak'}
                   </p>
                 </div>
 
@@ -397,10 +445,10 @@ export const TokenPayloadInspectorModal: React.FC<TokenPayloadInspectorModalProp
 
           {/* TAB 4: RAW JSON PAYLOAD */}
           {activeView === 'raw' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#3B332F]">
-                  Dữ liệu giải mã Base64 JWT (Token Payload)
+                  Dữ liệu giải mã Base64 JWT (Access & Refresh Token Payloads)
                 </span>
                 <button
                   type="button"
@@ -421,11 +469,27 @@ export const TokenPayloadInspectorModal: React.FC<TokenPayloadInspectorModalProp
                 </button>
               </div>
 
-              <pre className="p-4 rounded-xl bg-[#26201D] text-[#E5DCD6] font-mono text-xs overflow-x-auto border border-[#443B35] leading-relaxed shadow-inner">
-                {tokenPayload
-                  ? JSON.stringify(tokenPayload, null, 2)
-                  : '// Không tìm thấy payload hợp lệ'}
-              </pre>
+              <div>
+                <span className="text-[11px] font-bold text-[#5C534E] uppercase tracking-wider block mb-1.5">
+                  1. Access Token Payload (Mã truy cập)
+                </span>
+                <pre className="p-4 rounded-xl bg-[#26201D] text-[#E5DCD6] font-mono text-xs overflow-x-auto border border-[#443B35] leading-relaxed shadow-inner">
+                  {tokenPayload
+                    ? JSON.stringify(tokenPayload, null, 2)
+                    : '// Không tìm thấy payload hợp lệ'}
+                </pre>
+              </div>
+
+              {refreshTokenPayload && (
+                <div>
+                  <span className="text-[11px] font-bold text-rose-700 uppercase tracking-wider block mb-1.5">
+                    2. Refresh Token Payload (Mã làm mới & Tự động đăng xuất)
+                  </span>
+                  <pre className="p-4 rounded-xl bg-[#26201D] text-[#F3D5D5] font-mono text-xs overflow-x-auto border border-[#5C3636] leading-relaxed shadow-inner">
+                    {JSON.stringify(refreshTokenPayload, null, 2)}
+                  </pre>
+                </div>
+              )}
 
               {token && (
                 <div className="pt-3 border-t border-[#EAE1DB] space-y-1.5">
@@ -434,6 +498,17 @@ export const TokenPayloadInspectorModal: React.FC<TokenPayloadInspectorModalProp
                   </span>
                   <div className="p-3 bg-white rounded-lg border border-[#DDD3CD] text-[11px] font-mono text-[#6E635D] break-all max-h-24 overflow-y-auto">
                     {token}
+                  </div>
+                </div>
+              )}
+
+              {refreshTokenString && (
+                <div className="pt-2 space-y-1.5">
+                  <span className="text-xs font-bold text-rose-800">
+                    Raw refresh_token:
+                  </span>
+                  <div className="p-3 bg-white rounded-lg border border-rose-200 text-[11px] font-mono text-rose-900 break-all max-h-24 overflow-y-auto">
+                    {refreshTokenString}
                   </div>
                 </div>
               )}

@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { X, Table2, Layers, Users, Calendar, Clock, QrCode, AlertCircle, RefreshCw } from 'lucide-react';
-import type { TableEntity, Restaurant, Floor } from '../../types/restaurant';
+import type { TableEntity, Restaurant, Floor, RestaurantEntity } from '../../types/restaurant';
 import { getTableByIdApi } from '../../services/tableApi';
 
 interface TableDetailModalProps {
   tableId: number;
-  restaurant?: Restaurant;
+  restaurant?: Restaurant | RestaurantEntity | { name?: string; [key: string]: any };
   floor?: Floor;
   isOpen: boolean;
   onClose: () => void;
@@ -64,8 +64,8 @@ export const TableDetailModal: React.FC<TableDetailModalProps> = ({
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200">Đã đặt</span>;
       case 'DIRTY':
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-50 text-rose-700 border border-rose-200">Cần dọn</span>;
-      case 'MAINTENANCE':
-        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-700 border border-slate-300">Bảo trì</span>;
+      case 'BLOCKED':
+        return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-700 border border-slate-300">Đang khóa</span>;
       default:
         return <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-600">{status || 'Không xác định'}</span>;
     }

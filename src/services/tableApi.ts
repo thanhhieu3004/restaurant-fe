@@ -1,4 +1,5 @@
 import type { TableEntity, TableCreateRequest, TableStatus } from '../types/restaurant';
+import { fetchWithAuth } from './apiClient';
 
 export interface ApiResponse<T> {
   message: string;
@@ -51,7 +52,7 @@ function getAuthHeaders(includeContentType = true): HeadersInit {
  * Maps to getAll() in TableController behind API Gateway
  */
 export async function getAllTablesApi(): Promise<ApiResponse<TableEntity[]>> {
-  const response = await fetch('/restaurant/api/table', {
+  const response = await fetchWithAuth('/restaurant/api/table', {
     method: 'GET',
     headers: getAuthHeaders(),
   });
@@ -76,7 +77,7 @@ export async function getAllTablesApi(): Promise<ApiResponse<TableEntity[]>> {
  * Maps to getById(@PathVariable Long id) in TableController behind API Gateway
  */
 export async function getTableByIdApi(id: number): Promise<ApiResponse<TableEntity>> {
-  const response = await fetch(`/restaurant/api/table/${id}`, {
+  const response = await fetchWithAuth(`/restaurant/api/table/${id}`, {
     method: 'GET',
     headers: getAuthHeaders(),
   });
@@ -111,7 +112,7 @@ export async function createTableApi(
     qrCode: request.qrCode ? request.qrCode.trim() : `table-${request.floorId}-${request.tableNumber.trim()}`,
   };
 
-  const response = await fetch('/restaurant/api/table', {
+  const response = await fetchWithAuth('/restaurant/api/table', {
     method: 'POST',
     headers: getAuthHeaders(true),
     body: JSON.stringify(payload),
@@ -138,7 +139,7 @@ export async function createTableApi(
  * Returns MediaType.IMAGE_PNG as Blob
  */
 export async function getTableQrImageBlobApi(tableId: number): Promise<Blob> {
-  const response = await fetch(`/restaurant/api/table/qr/${tableId}`, {
+  const response = await fetchWithAuth(`/restaurant/api/table/qr/${tableId}`, {
     method: 'GET',
     headers: getAuthHeaders(false),
   });
@@ -164,7 +165,7 @@ export async function getTableQrImageBlobApi(tableId: number): Promise<Blob> {
 export async function fetchTableByQrCode(qrCode: string): Promise<TableDto> {
   const url = `/restaurant/api/table/qrCode/${encodeURIComponent(qrCode)}`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithAuth(url, {
     method: 'GET',
     headers: {
       Accept: 'application/json',

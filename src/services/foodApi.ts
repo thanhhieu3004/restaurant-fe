@@ -1,4 +1,5 @@
 import type { Food, FoodStatus } from '../types/food';
+import { fetchWithAuth } from './apiClient';
 
 export interface FoodEntity {
   id: number;
@@ -64,14 +65,12 @@ function getAuthHeaders(): HeadersInit {
  * Normalizes Food objects from Spring Boot FoodEntity or API response
  */
 export function normalizeFood(item: any): Food {
-  let status: FoodStatus = 'AVAILABLE';
+  let status: FoodStatus = 'ACTIVE';
   const rawStatus = String(item?.status || '').toUpperCase();
-  if (rawStatus === 'OUT_OF_STOCK' || rawStatus === 'BLOCKED' || rawStatus === 'UNAVAILABLE') {
-    status = 'OUT_OF_STOCK';
-  } else if (rawStatus === 'INACTIVE' || rawStatus === 'DELETED') {
+  if (rawStatus === 'INACTIVE' || rawStatus === 'DELETED' || rawStatus === 'OUT_OF_STOCK' || rawStatus === 'BLOCKED' || rawStatus === 'UNAVAILABLE') {
     status = 'INACTIVE';
-  } else if (rawStatus === 'AVAILABLE' || rawStatus === 'ACTIVE') {
-    status = 'AVAILABLE';
+  } else if (rawStatus === 'ACTIVE' || rawStatus === 'AVAILABLE') {
+    status = 'ACTIVE';
   }
 
   return {
@@ -92,7 +91,7 @@ export function normalizeFood(item: any): Food {
  */
 export const getAllFoodsApi = async (): Promise<ApiFetchResult<Food[]>> => {
   try {
-    const res = await fetch(BASE_URL, {
+    const res = await fetchWithAuth(BASE_URL, {
       method: 'GET',
       headers: getAuthHeaders(),
     });
@@ -131,7 +130,7 @@ export const getAllFoodsApi = async (): Promise<ApiFetchResult<Food[]>> => {
  */
 export const getFoodsByCategoryIdApi = async (categoryId: number): Promise<ApiFetchResult<Food[]>> => {
   try {
-    const res = await fetch(`${BASE_URL}/category/${categoryId}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/category/${categoryId}`, {
       method: 'GET',
       headers: getAuthHeaders(),
     });
@@ -171,7 +170,7 @@ export const getFoodsByCategoryIdApi = async (categoryId: number): Promise<ApiFe
  */
 export const createFoodApi = async (request: FoodCreateRequest): Promise<ApiFetchResult<Food>> => {
   try {
-    const res = await fetch(BASE_URL, {
+    const res = await fetchWithAuth(BASE_URL, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify({
@@ -211,7 +210,7 @@ export const createFoodApi = async (request: FoodCreateRequest): Promise<ApiFetc
  */
 export const updateFoodApi = async (id: number, request: FoodUpdateRequest): Promise<ApiFetchResult<Food>> => {
   try {
-    const res = await fetch(`${BASE_URL}/${id}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/${id}`, {
       method: 'PUT',
       headers: getAuthHeaders(),
       body: JSON.stringify({
@@ -250,7 +249,7 @@ export const updateFoodApi = async (id: number, request: FoodUpdateRequest): Pro
  */
 export const deleteFoodApi = async (id: number): Promise<ApiFetchResult<Food>> => {
   try {
-    const res = await fetch(`${BASE_URL}/delete/${id}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/delete/${id}`, {
       method: 'PUT',
       headers: getAuthHeaders(),
     });

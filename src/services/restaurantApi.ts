@@ -1,3 +1,6 @@
+import { fetchWithAuth } from './apiClient';
+import type { RestaurantStatus } from '../types/restaurant';
+
 export interface ApiResponse<T> {
   message: string;
   body: T;
@@ -20,7 +23,7 @@ export interface RestaurantEntity {
   name: string;
   address: string;
   phone: string;
-  status: string;
+  status: RestaurantStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -50,7 +53,7 @@ function getAuthHeaders(): HeadersInit {
  * Maps to findAllRestaurant() in RestaurantController behind API Gateway
  */
 export async function findAllRestaurantsApi(): Promise<ApiResponse<RestaurantEntity[]>> {
-  const response = await fetch('/restaurant/api/restaurant', {
+  const response = await fetchWithAuth('/restaurant/api/restaurant', {
     method: 'GET',
     headers: getAuthHeaders(),
   });
@@ -75,7 +78,7 @@ export async function findAllRestaurantsApi(): Promise<ApiResponse<RestaurantEnt
  * Maps to getRestaurantById(@PathVariable Long id) in RestaurantController behind API Gateway
  */
 export async function getRestaurantByIdApi(id: number): Promise<ApiResponse<RestaurantEntity>> {
-  const response = await fetch(`/restaurant/api/restaurant/${id}`, {
+  const response = await fetchWithAuth(`/restaurant/api/restaurant/${id}`, {
     method: 'GET',
     headers: getAuthHeaders(),
   });
@@ -102,7 +105,7 @@ export async function getRestaurantByIdApi(id: number): Promise<ApiResponse<Rest
 export async function createRestaurantApi(
   request: RestaurantCreateRequest
 ): Promise<ApiResponse<RestaurantEntity>> {
-  const response = await fetch('/restaurant/api/restaurant', {
+  const response = await fetchWithAuth('/restaurant/api/restaurant', {
     method: 'POST',
     headers: getAuthHeaders(),
     body: JSON.stringify({
@@ -135,7 +138,7 @@ export async function updateRestaurantApi(
   id: number,
   request: RestaurantUpdateRequest
 ): Promise<ApiResponse<RestaurantEntity>> {
-  const response = await fetch(`/restaurant/api/restaurant/${id}`, {
+  const response = await fetchWithAuth(`/restaurant/api/restaurant/${id}`, {
     method: 'PUT',
     headers: getAuthHeaders(),
     body: JSON.stringify({
@@ -165,7 +168,7 @@ export async function updateRestaurantApi(
  * Maps to deleteRestaurant(@PathVariable Long id) in RestaurantController behind API Gateway
  */
 export async function deleteRestaurantApi(id: number): Promise<ApiResponse<null>> {
-  const response = await fetch(`/restaurant/api/restaurant/${id}`, {
+  const response = await fetchWithAuth(`/restaurant/api/restaurant/${id}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
@@ -184,4 +187,30 @@ export async function deleteRestaurantApi(id: number): Promise<ApiResponse<null>
 
   return data as ApiResponse<null>;
 }
+
+/**
+ * PUT /restaurant/api/restaurant/active/{id}
+ * Maps to active(@PathVariable Long id) in RestaurantController behind API Gateway
+ */
+export async function activateRestaurantApi(id: number): Promise<ApiResponse<null>> {
+  const response = await fetchWithAuth(`/restaurant/api/restaurant/active/${id}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+  });
+
+  const contentType = response.headers.get('content-type');
+  let data: any = null;
+  if (contentType && contentType.includes('application/json')) {
+    data = await response.json();
+  }
+
+  if (!response.ok) {
+    const errorMessage =
+      data?.message || `Lỗi máy chủ (${response.status}) khi kích hoạt lại nhà hàng ID #${id}.`;
+    throw new Error(errorMessage);
+  }
+
+  return data as ApiResponse<null>;
+}
+
 

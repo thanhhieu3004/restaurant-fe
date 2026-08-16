@@ -9,7 +9,6 @@ import {
   Layers,
   CheckCircle2,
   XCircle,
-  AlertTriangle,
   X,
   Grid,
   List as ListIcon,
@@ -41,6 +40,7 @@ export const FoodList: React.FC = () => {
     addFood,
     updateFood,
     deleteFood,
+    reactivateFood,
     isLoadingCategories,
   } = useMenu();
 
@@ -64,7 +64,7 @@ export const FoodList: React.FC = () => {
   const [price, setPrice] = useState<number>(100000);
   const [url, setUrl] = useState('');
   const [categoryId, setCategoryId] = useState<number>(categories[0]?.id || 1);
-  const [status, setStatus] = useState<FoodStatus>('AVAILABLE');
+  const [status, setStatus] = useState<FoodStatus>('ACTIVE');
   const [formError, setFormError] = useState('');
 
   // Delete Confirm State
@@ -128,8 +128,7 @@ export const FoodList: React.FC = () => {
 
   // Calculate Metrics
   const totalFoods = foods.length;
-  const availableFoods = foods.filter((f) => f.status === 'AVAILABLE').length;
-  const outOfStockFoods = foods.filter((f) => f.status === 'OUT_OF_STOCK').length;
+  const activeFoods = foods.filter((f) => f.status === 'ACTIVE').length;
   const inactiveFoods = foods.filter((f) => f.status === 'INACTIVE').length;
 
   const formatVND = (amount: number) => {
@@ -144,7 +143,7 @@ export const FoodList: React.FC = () => {
     setPrice(120000);
     setUrl(PRESET_IMAGES[0].url);
     setCategoryId(categories[0]?.id || 1);
-    setStatus('AVAILABLE');
+    setStatus('ACTIVE');
     setFormError('');
     setIsAddModalOpen(true);
   };
@@ -244,10 +243,7 @@ export const FoodList: React.FC = () => {
   };
 
   const handleQuickStatusToggle = async (food: Food) => {
-    let nextStatus: FoodStatus = 'AVAILABLE';
-    if (food.status === 'AVAILABLE') nextStatus = 'OUT_OF_STOCK';
-    else if (food.status === 'OUT_OF_STOCK') nextStatus = 'INACTIVE';
-    else nextStatus = 'AVAILABLE';
+    const nextStatus: FoodStatus = food.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
 
     try {
       const res = await updateFood(food.id, {
@@ -259,7 +255,7 @@ export const FoodList: React.FC = () => {
       });
 
       if (res.success) {
-        showToast(`Đã chuyển trạng thái sang ${nextStatus}`);
+        showToast(`Đã chuyển trạng thái món sang ${nextStatus}`);
       } else {
         showToast(res.message || 'Lỗi chuyển trạng thái', 'error');
       }
@@ -365,7 +361,7 @@ export const FoodList: React.FC = () => {
       )}
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Tổng món ăn</span>
@@ -379,35 +375,24 @@ export const FoodList: React.FC = () => {
 
         <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Đang sẵn sàng (Sẵn có)</span>
+            <span className="text-xs font-semibold text-slate-500">Đang kinh doanh</span>
             <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{availableFoods}</p>
-          <p className="text-[11px] text-emerald-600 font-medium mt-1">AVAILABLE - Phục vụ ngay</p>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{activeFoods}</p>
+          <p className="text-[11px] text-emerald-600 font-medium mt-1">ACTIVE - Phục vụ khách</p>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Tạm hết món</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{outOfStockFoods}</p>
-          <p className="text-[11px] text-amber-600 font-medium mt-1">OUT_OF_STOCK - Báo bếp hết hàng</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Ngừng kinh doanh</span>
+            <span className="text-xs font-semibold text-slate-500">Ngừng kinh doanh / Tạm ẩn</span>
             <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
               <XCircle className="w-4 h-4" />
             </div>
           </div>
           <p className="text-2xl font-bold text-slate-900 mt-2">{inactiveFoods}</p>
-          <p className="text-[11px] text-slate-400 mt-1">INACTIVE - Dừng bán</p>
+          <p className="text-[11px] text-slate-400 mt-1">INACTIVE - Tạm ngưng bán</p>
         </div>
       </div>
 
@@ -458,25 +443,14 @@ export const FoodList: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter('AVAILABLE')}
+              onClick={() => setStatusFilter('ACTIVE')}
               className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                statusFilter === 'AVAILABLE'
+                statusFilter === 'ACTIVE'
                   ? 'bg-white text-emerald-700 font-semibold shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Còn món
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('OUT_OF_STOCK')}
-              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                statusFilter === 'OUT_OF_STOCK'
-                  ? 'bg-white text-amber-700 font-semibold shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Hết món
+              Đang bán (ACTIVE)
             </button>
             <button
               type="button"
@@ -487,7 +461,7 @@ export const FoodList: React.FC = () => {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Tạm ẩn
+              Tạm ẩn (INACTIVE)
             </button>
           </div>
 
@@ -598,19 +572,12 @@ export const FoodList: React.FC = () => {
                             title="Bấm để chuyển nhanh trạng thái (gọi PUT /api/food/{id})"
                             className="cursor-pointer group/btn inline-block"
                           >
-                            {food.status === 'AVAILABLE' && (
+                            {food.status === 'ACTIVE' ? (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-semibold group-hover/btn:bg-emerald-100 transition-colors">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                Còn món (AVAILABLE)
+                                Đang bán (ACTIVE)
                               </span>
-                            )}
-                            {food.status === 'OUT_OF_STOCK' && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200/80 text-xs font-semibold group-hover/btn:bg-amber-100 transition-colors">
-                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                Hết món (OUT_OF_STOCK)
-                              </span>
-                            )}
-                            {food.status === 'INACTIVE' && (
+                            ) : (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold group-hover/btn:bg-slate-200 transition-colors">
                                 <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                                 Tạm ẩn (INACTIVE)
@@ -620,6 +587,23 @@ export const FoodList: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {food.status === 'INACTIVE' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await reactivateFood(food.id);
+                                  if (res.success) {
+                                    showToast('Kích hoạt lại món ăn thành công!');
+                                  } else {
+                                    showToast(res.message || 'Lỗi kích hoạt', 'error');
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                                title="Kích hoạt lại món ăn (ACTIVE)"
+                              >
+                                <RotateCw className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenEdit(food)}
@@ -689,6 +673,23 @@ export const FoodList: React.FC = () => {
                     </div>
 
                     <div className="absolute top-2 right-2 flex items-center gap-1">
+                      {food.status === 'INACTIVE' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await reactivateFood(food.id);
+                            if (res.success) {
+                              showToast('Kích hoạt lại món ăn thành công!');
+                            } else {
+                              showToast(res.message || 'Lỗi kích hoạt', 'error');
+                            }
+                          }}
+                          className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer shadow-2xs"
+                          title="Kích hoạt lại món ăn"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(food)}
@@ -729,17 +730,11 @@ export const FoodList: React.FC = () => {
                         className="cursor-pointer"
                         title="Chuyển trạng thái nhanh"
                       >
-                        {food.status === 'AVAILABLE' && (
+                        {food.status === 'ACTIVE' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
-                            Còn món
+                            Đang bán
                           </span>
-                        )}
-                        {food.status === 'OUT_OF_STOCK' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200">
-                            Hết món
-                          </span>
-                        )}
-                        {food.status === 'INACTIVE' && (
+                        ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold border border-slate-200">
                             Tạm ẩn
                           </span>
@@ -1020,31 +1015,18 @@ export const FoodList: React.FC = () => {
                 <label className="text-xs font-semibold text-slate-700">
                   Trạng thái kinh doanh (status)
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setStatus('AVAILABLE')}
+                    onClick={() => setStatus('ACTIVE')}
                     className={`py-2 px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                      status === 'AVAILABLE'
+                      status === 'ACTIVE'
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800 shadow-2xs'
                         : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                     }`}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>AVAILABLE</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setStatus('OUT_OF_STOCK')}
-                    className={`py-2 px-2 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                      status === 'OUT_OF_STOCK'
-                        ? 'bg-amber-50 border-amber-300 text-amber-800 shadow-2xs'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                    <span>OUT_OF_STOCK</span>
+                    <span>ACTIVE (Đang bán)</span>
                   </button>
 
                   <button
@@ -1057,7 +1039,7 @@ export const FoodList: React.FC = () => {
                     }`}
                   >
                     <XCircle className="w-3.5 h-3.5 text-slate-500" />
-                    <span>INACTIVE</span>
+                    <span>INACTIVE (Tạm ẩn)</span>
                   </button>
                 </div>
               </div>

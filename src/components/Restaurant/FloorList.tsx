@@ -14,6 +14,7 @@ import {
   Loader2,
   Calendar,
   AlertCircle,
+  RotateCw,
 } from 'lucide-react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import type { Floor, FloorStatus } from '../../types/restaurant';
@@ -26,6 +27,7 @@ export const FloorList: React.FC = () => {
     isFloorsLoading,
     createFloor,
     deleteFloor,
+    reactivateFloor,
     refreshFloors,
     getFloorsByRestaurant,
     getTablesByFloor,
@@ -108,7 +110,7 @@ export const FloorList: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const res = await deleteFloor(deletingFloor.id);
+      const res = await deleteFloor(deletingFloor.restaurantId, deletingFloor.id);
       if (res.success) {
         setDeletingFloor(null);
       }
@@ -333,15 +335,29 @@ export const FloorList: React.FC = () => {
                   <span>{currentRestaurant?.name}</span>
                 </span>
 
-                <button
-                  type="button"
-                  onClick={() => setDeletingFloor(fl)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer border border-transparent hover:border-rose-200"
-                  title="Xóa tầng này"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span className="text-[11px]">Xóa</span>
-                </button>
+                <div className="flex items-center gap-1">
+                  {fl.status === 'INACTIVE' && (
+                    <button
+                      type="button"
+                      onClick={() => reactivateFloor(fl.restaurantId, fl.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer border border-transparent hover:border-emerald-200"
+                      title="Kích hoạt lại tầng này (ACTIVE)"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                      <span className="text-[11px]">Kích hoạt</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setDeletingFloor(fl)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer border border-transparent hover:border-rose-200"
+                    title="Xóa / Tạm dừng tầng này"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span className="text-[11px]">Xóa</span>
+                  </button>
+                </div>
               </div>
             </div>
           );
@@ -461,7 +477,7 @@ export const FloorList: React.FC = () => {
         </div>
       )}
 
-      {/* Delete Floor Confirmation Modal (matching DELETE /api/floor?id={id}) */}
+      {/* Delete Floor Confirmation Modal (matching DELETE /api/floor?restaurantId={restaurantId}&floorId={floorId}) */}
       {deletingFloor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 overflow-hidden p-6 space-y-4 text-center">
@@ -473,7 +489,7 @@ export const FloorList: React.FC = () => {
                 Xác nhận xóa Tầng {deletingFloor.index}?
               </h3>
               <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                Hành động này sẽ gọi <code className="font-mono text-rose-600 bg-rose-50 px-1 py-0.5 rounded">DELETE /api/floor?id={deletingFloor.id}</code> và xóa toàn bộ các bàn ăn thuộc tầng này.
+                Hành động này sẽ gọi <code className="font-mono text-rose-600 bg-rose-50 px-1 py-0.5 rounded">DELETE /api/floor?restaurantId={deletingFloor.restaurantId}&floorId={deletingFloor.id}</code> và xóa toàn bộ các bàn ăn thuộc tầng này.
               </p>
             </div>
             <div className="flex items-center justify-center gap-3 pt-2">

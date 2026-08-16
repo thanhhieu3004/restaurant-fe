@@ -42,7 +42,7 @@ dưới đây là api restaurant service đằng sau api_gateway ở backend:
 public class FloorController {
     private final FloorService floorService;
 
-    @GetMapping
+    @GetMapping("/restaurant")
     public ResponseEntity<?> findByRestaurantId(@RequestParam Long restaurantId){
         return ResponseEntity.ok(ApiResponse.<List<FloorEntity>>builder()
             .message("Lấy danh sách lầu thành công")
@@ -66,16 +66,19 @@ public class FloorController {
     }
 
     @DeleteMapping
-    public ResponseEntity<?> delete(@RequestParam Long id){
-        FloorEntity floorEntity = floorService.delete(id);
-        if(floorEntity != null){
+    public ResponseEntity<?> delete(@RequestParam Long restaurantId, @RequestParam Long floorId){
+        floorService.delete(restaurantId, floorId);
             return ResponseEntity.ok(ApiResponse.<FloorEntity>builder()
                 .message("Xóa lầu thành công")
-                .body(floorEntity)
+                .body(null)
                 .build());
-        }
-        return ResponseEntity.badRequest().body(ApiResponse.builder()
-            .message("Lầu không tồn tại")
+    }
+
+    @GetMapping()
+    public ResponseEntity<?> findAll(){
+        return ResponseEntity.ok(ApiResponse.<List<FloorEntity>>builder()
+            .message("Lấy danh sách lầu thành công")
+            .body(floorService.findAll())
             .build());
     }
 }

@@ -1,4 +1,5 @@
 import { getAuthHeader } from './authApi';
+import { fetchWithAuth } from './apiClient';
 
 export interface RegisterDto {
   username: string;
@@ -41,12 +42,48 @@ export interface ApiResponse<T> {
 }
 
 /**
+ * 4. LOGOUT - Đăng xuất và hủy refresh token tại Keycloak theo identity-api.md
+ * POST /identity/api/identity/logout?refreshToken={refreshToken}
+ */
+export async function logoutApi(refreshToken?: string | null): Promise<ApiResponse<string> | any> {
+  const token = (refreshToken || localStorage.getItem('restaurant_os_refresh_token') || '').trim();
+  if (!token) {
+    return { message: 'Logged out successfully', body: null };
+  }
+
+  try {
+    const params = new URLSearchParams({ refreshToken: token });
+    const response = await fetch(`/identity/api/identity/logout?${params.toString()}`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json, text/plain, */*',
+        ...getAuthHeader(),
+      },
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    let data;
+    if (contentType.includes('application/json')) {
+      data = await response.json().catch(() => ({ message: 'Logged out successfully', body: null }));
+    } else {
+      const text = await response.text().catch(() => 'Logged out successfully');
+      data = { message: text || 'Logged out successfully', body: null };
+    }
+
+    return data;
+  } catch (err: any) {
+    console.warn('[logoutApi] Không thể kết nối tới backend logout API:', err?.message);
+    return { message: 'Logged out successfully', body: null };
+  }
+}
+
+/**
  * REFRESH TOKEN - Làm mới access_token dựa theo refreshToken
- * POST /identity/api/refresh?refreshToken={refreshToken}
+ * POST /identity/api/identity/refresh?refreshToken={refreshToken}
  */
 export async function refreshTokenApi(refreshToken: string): Promise<any> {
   const params = new URLSearchParams({ refreshToken: refreshToken.trim() });
-  const response = await fetch(`/identity/api/refresh?${params.toString()}`, {
+  const response = await fetch(`/identity/api/identity/refresh?${params.toString()}`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -62,11 +99,11 @@ export async function refreshTokenApi(refreshToken: string): Promise<any> {
 }
 
 /**
- * 1. REGISTER - Đăng ký user mới và gán role
- * POST /identity/api/register
+ * 1. REGISTER - Đăng ký user mới và gán role theo identity-api.md
+ * POST /identity/api/identity/register
  */
 export async function registerUserApi(dto: RegisterDto): Promise<ApiResponse<string>> {
-  const response = await fetch('/identity/api/register', {
+  const response = await fetchWithAuth('/identity/api/identity/register', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -88,7 +125,7 @@ export async function registerUserApi(dto: RegisterDto): Promise<ApiResponse<str
  * GET /identity/api/identity/users
  */
 export async function getAllUsersApi(): Promise<ApiResponse<UserRepresentation[]>> {
-  const response = await fetch('/identity/api/identity/users', {
+  const response = await fetchWithAuth('/identity/api/identity/users', {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -108,7 +145,7 @@ export async function getAllUsersApi(): Promise<ApiResponse<UserRepresentation[]
  * GET /identity/api/identity/users/{userId}
  */
 export async function getUserByIdApi(userId: string): Promise<ApiResponse<UserRepresentation>> {
-  const response = await fetch(`/identity/api/identity/users/${encodeURIComponent(userId)}`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/${encodeURIComponent(userId)}`, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -128,7 +165,7 @@ export async function getUserByIdApi(userId: string): Promise<ApiResponse<UserRe
  * GET /identity/api/identity/users/search?username={username}
  */
 export async function getUserByUsernameApi(username: string): Promise<ApiResponse<UserRepresentation>> {
-  const response = await fetch(`/identity/api/identity/users/search?username=${encodeURIComponent(username)}`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/search?username=${encodeURIComponent(username)}`, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -148,7 +185,7 @@ export async function getUserByUsernameApi(username: string): Promise<ApiRespons
  * PUT /identity/api/identity/users/{userId}
  */
 export async function updateUserApi(userId: string, dto: UpdateUserDto): Promise<ApiResponse<string>> {
-  const response = await fetch(`/identity/api/identity/users/${encodeURIComponent(userId)}`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/${encodeURIComponent(userId)}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -171,7 +208,7 @@ export async function updateUserApi(userId: string, dto: UpdateUserDto): Promise
  */
 export async function updatePasswordApi(userId: string, newPassword: string): Promise<ApiResponse<string>> {
   const params = new URLSearchParams({ newPassword });
-  const response = await fetch(`/identity/api/identity/users/${encodeURIComponent(userId)}/password?${params.toString()}`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/${encodeURIComponent(userId)}/password?${params.toString()}`, {
     method: 'PUT',
     headers: {
       Accept: 'application/json',
@@ -191,7 +228,7 @@ export async function updatePasswordApi(userId: string, newPassword: string): Pr
  * PUT /identity/api/identity/users/{userId}/roles
  */
 export async function updateUserRolesApi(userId: string, roles: string[]): Promise<ApiResponse<string>> {
-  const response = await fetch(`/identity/api/identity/users/${encodeURIComponent(userId)}/roles`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/${encodeURIComponent(userId)}/roles`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -213,7 +250,7 @@ export async function updateUserRolesApi(userId: string, roles: string[]): Promi
  * POST /identity/api/identity/users/{userId}/roles
  */
 export async function addRolesToUserApi(userId: string, roles: string[]): Promise<ApiResponse<string>> {
-  const response = await fetch(`/identity/api/identity/users/${encodeURIComponent(userId)}/roles`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/${encodeURIComponent(userId)}/roles`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -235,7 +272,7 @@ export async function addRolesToUserApi(userId: string, roles: string[]): Promis
  * GET /identity/api/identity/users/{userId}/roles
  */
 export async function getUserRolesApi(userId: string): Promise<ApiResponse<RoleRepresentation[]>> {
-  const response = await fetch(`/identity/api/identity/users/${encodeURIComponent(userId)}/roles`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/${encodeURIComponent(userId)}/roles`, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -255,7 +292,7 @@ export async function getUserRolesApi(userId: string): Promise<ApiResponse<RoleR
  * DELETE /identity/api/identity/users/{userId}
  */
 export async function deleteUserApi(userId: string): Promise<ApiResponse<string>> {
-  const response = await fetch(`/identity/api/identity/users/${encodeURIComponent(userId)}`, {
+  const response = await fetchWithAuth(`/identity/api/identity/users/${encodeURIComponent(userId)}`, {
     method: 'DELETE',
     headers: {
       Accept: 'application/json',

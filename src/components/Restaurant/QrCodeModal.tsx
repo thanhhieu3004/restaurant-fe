@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { QrCode, X, Copy, Check, Download, Printer, RefreshCw, AlertCircle, Sparkles } from 'lucide-react';
-import type { TableEntity, Restaurant, Floor } from '../../types/restaurant';
+import type { TableEntity, Restaurant, Floor, RestaurantEntity } from '../../types/restaurant';
 import { getTableQrImageBlobApi } from '../../services/tableApi';
 
 interface QrCodeModalProps {
   table: TableEntity;
-  restaurant?: Restaurant;
+  restaurant?: Restaurant | RestaurantEntity | { name?: string; [key: string]: any };
   floor?: Floor;
   isOpen: boolean;
   onClose: () => void;

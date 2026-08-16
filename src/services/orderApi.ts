@@ -1,4 +1,5 @@
 import type { OrderStatus } from '../types/order';
+import { fetchWithAuth } from './apiClient';
 
 export interface Food {
   id?: number;
@@ -56,7 +57,7 @@ export interface ApiResponse<T> {
  */
 export async function create(request: OrderCreateRequest): Promise<OrderEntity> {
   const url = '/api/order';
-  const response = await fetch(url, {
+  const response = await fetchWithAuth(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -95,7 +96,7 @@ export async function fetchOrdersByTable(
   });
 
   const url = `/api/order/table?${params.toString()}`;
-  const response = await fetch(url, {
+  const response = await fetchWithAuth(url, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -116,7 +117,7 @@ export async function fetchOrdersByTable(
  */
 export async function fetchOrderById(id: number): Promise<OrderDto> {
   const url = `/order/api/order/${id}`;
-  const response = await fetch(url, {
+  const response = await fetchWithAuth(url, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -125,7 +126,7 @@ export async function fetchOrderById(id: number): Promise<OrderDto> {
 
   if (!response.ok) {
     const fallbackUrl = `/api/order/${id}`;
-    const fbResponse = await fetch(fallbackUrl, {
+    const fbResponse = await fetchWithAuth(fallbackUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });
@@ -151,7 +152,7 @@ export async function fetchOrderById(id: number): Promise<OrderDto> {
 export async function fetchOrdersByCustomerPhone(customerPhone: string): Promise<OrderDto[]> {
   const cleanPhone = customerPhone.replace(/\s+/g, '');
   const url = `/order/api/order/customer/${encodeURIComponent(cleanPhone)}`;
-  const response = await fetch(url, {
+  const response = await fetchWithAuth(url, {
     method: 'GET',
     headers: {
       Accept: 'application/json',
@@ -160,7 +161,7 @@ export async function fetchOrdersByCustomerPhone(customerPhone: string): Promise
 
   if (!response.ok) {
     const fallbackUrl = `/api/order/customer/${encodeURIComponent(cleanPhone)}`;
-    const fbResponse = await fetch(fallbackUrl, {
+    const fbResponse = await fetchWithAuth(fallbackUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
     });

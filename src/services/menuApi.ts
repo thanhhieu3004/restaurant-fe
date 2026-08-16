@@ -1,4 +1,5 @@
 import type { Category, Food, Combo, ComboDetail } from '../types/food';
+import { fetchWithAuth } from './apiClient';
 
 export interface ApiFetchResult<T> {
   success: boolean;
@@ -112,7 +113,7 @@ export function normalizeComboDetail(item: any): ComboDetail {
  */
 export const fetchCategoriesFromApi = async (): Promise<ApiFetchResult<Category[]>> => {
   try {
-    const res = await fetch(`${BASE_URL}/category`, {
+    const res = await fetchWithAuth(`${BASE_URL}/category`, {
       method: 'GET',
       headers: getAuthHeaders(),
     });
@@ -151,7 +152,7 @@ export const fetchCategoriesFromApi = async (): Promise<ApiFetchResult<Category[
  */
 export const fetchCategoryByIdApi = async (id: number): Promise<ApiFetchResult<Category>> => {
   try {
-    const res = await fetch(`${BASE_URL}/category/${id}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/category/${id}`, {
       method: 'GET',
       headers: getAuthHeaders(),
     });
@@ -184,7 +185,7 @@ export const fetchCategoryByIdApi = async (id: number): Promise<ApiFetchResult<C
  */
 export const createCategoryApi = async (name: string): Promise<ApiFetchResult<Category>> => {
   try {
-    const res = await fetch(`${BASE_URL}/category`, {
+    const res = await fetchWithAuth(`${BASE_URL}/category`, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify({ name }),
@@ -218,7 +219,7 @@ export const createCategoryApi = async (name: string): Promise<ApiFetchResult<Ca
  */
 export const updateCategoryApi = async (id: number, name: string): Promise<ApiFetchResult<Category>> => {
   try {
-    const res = await fetch(`${BASE_URL}/category/${id}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/category/${id}`, {
       method: 'PUT',
       headers: getAuthHeaders(),
       body: JSON.stringify({ name }),
@@ -251,7 +252,7 @@ export const updateCategoryApi = async (id: number, name: string): Promise<ApiFe
  */
 export const deleteCategoryApi = async (categoryId: number): Promise<ApiFetchResult<void>> => {
   try {
-    const res = await fetch(`${BASE_URL}/category/${categoryId}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/category/${categoryId}`, {
       method: 'DELETE',
       headers: getAuthHeaders(),
     });
@@ -281,7 +282,7 @@ export const deleteCategoryApi = async (categoryId: number): Promise<ApiFetchRes
 
 export const fetchFoodsFromApi = async (): Promise<ApiFetchResult<Food[]>> => {
   try {
-    const res = await fetch(`${BASE_URL}/food`, {
+    const res = await fetchWithAuth(`${BASE_URL}/food`, {
       method: 'GET',
       headers: getAuthHeaders(),
     });
@@ -309,7 +310,7 @@ export const fetchFoodsFromApi = async (): Promise<ApiFetchResult<Food[]>> => {
 
 export const fetchFoodsByCategoryIdApi = async (categoryId: number): Promise<ApiFetchResult<Food[]>> => {
   try {
-    const res = await fetch(`${BASE_URL}/food/category/${categoryId}`, {
+    const res = await fetchWithAuth(`${BASE_URL}/food/category/${categoryId}`, {
       method: 'GET',
       headers: getAuthHeaders(),
     });
@@ -337,7 +338,7 @@ export interface ComboApiFetchResult {
 
 export const fetchCombosFromApi = async (): Promise<ComboApiFetchResult> => {
   try {
-    const res = await fetch(`${BASE_URL}/combo`, {
+    const res = await fetchWithAuth(`${BASE_URL}/combo`, {
       method: 'GET',
       headers: getAuthHeaders(),
     });

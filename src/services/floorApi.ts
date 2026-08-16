@@ -1,3 +1,6 @@
+import { fetchWithAuth } from './apiClient';
+import type { FloorStatus } from '../types/restaurant';
+
 export interface ApiResponse<T> {
   message: string;
   body: T;
@@ -12,7 +15,8 @@ export interface FloorEntity {
   id: number;
   restaurantId: number;
   index: number;
-  status: string; // 'ACTIVE' | 'INACTIVE'
+  name?: string;
+  status: FloorStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -38,13 +42,13 @@ function getAuthHeaders(): HeadersInit {
 }
 
 /**
- * GET /restaurant/api/floor?restaurantId={restaurantId}
- * Maps to findByRestaurantId(@RequestParam Long restaurantId) in FloorController behind API Gateway
+ * GET /restaurant/api/floor/restaurant?restaurantId={restaurantId}
+ * Maps to findByRestaurantId(@RequestParam Long restaurantId) in FloorController behind API Gateway (floor-api.md)
  */
 export async function getFloorsByRestaurantApi(
   restaurantId: number
 ): Promise<ApiResponse<FloorEntity[]>> {
-  const response = await fetch(`/restaurant/api/floor?restaurantId=${encodeURIComponent(restaurantId)}`, {
+  const response = await fetchWithAuth(`/restaurant/api/floor/restaurant?restaurantId=${encodeURIComponent(restaurantId)}`, {
     method: 'GET',
     headers: getAuthHeaders(),
   });
@@ -65,13 +69,38 @@ export async function getFloorsByRestaurantApi(
 }
 
 /**
+ * GET /restaurant/api/floor
+ * Maps to findAll() in FloorController behind API Gateway (floor-api.md)
+ */
+export async function getAllFloorsApi(): Promise<ApiResponse<FloorEntity[]>> {
+  const response = await fetchWithAuth('/restaurant/api/floor', {
+    method: 'GET',
+    headers: getAuthHeaders(),
+  });
+
+  const contentType = response.headers.get('content-type');
+  let data: any = null;
+  if (contentType && contentType.includes('application/json')) {
+    data = await response.json();
+  }
+
+  if (!response.ok) {
+    const errorMessage =
+      data?.message || `Lỗi máy chủ (${response.status}) khi lấy tất cả danh sách lầu.`;
+    throw new Error(errorMessage);
+  }
+
+  return data as ApiResponse<FloorEntity[]>;
+}
+
+/**
  * POST /restaurant/api/floor
  * Maps to createFloor(@RequestBody FloorCreateRequest request) in FloorController behind API Gateway
  */
 export async function createFloorApi(
   request: FloorCreateRequest
 ): Promise<ApiResponse<FloorEntity>> {
-  const response = await fetch('/restaurant/api/floor', {
+  const response = await fetchWithAuth('/restaurant/api/floor', {
     method: 'POST',
     headers: getAuthHeaders(),
     body: JSON.stringify({
@@ -96,14 +125,20 @@ export async function createFloorApi(
 }
 
 /**
- * DELETE /restaurant/api/floor?id={id}
- * Maps to deleteFloor(@RequestParam Long id) in FloorController behind API Gateway
+ * DELETE /restaurant/api/floor?restaurantId={restaurantId}&floorId={floorId}
+ * Maps to delete(@RequestParam Long restaurantId, @RequestParam Long floorId) in FloorController behind API Gateway
  */
-export async function deleteFloorApi(floorId: number): Promise<ApiResponse<any>> {
-  const response = await fetch(`/restaurant/api/floor?id=${encodeURIComponent(floorId)}`, {
-    method: 'DELETE',
-    headers: getAuthHeaders(),
-  });
+export async function deleteFloorApi(
+  restaurantId: number,
+  floorId: number
+): Promise<ApiResponse<null>> {
+  const response = await fetchWithAuth(
+    `/restaurant/api/floor?restaurantId=${encodeURIComponent(restaurantId)}&floorId=${encodeURIComponent(floorId)}`,
+    {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    }
+  );
 
   const contentType = response.headers.get('content-type');
   let data: any = null;
@@ -113,9 +148,9 @@ export async function deleteFloorApi(floorId: number): Promise<ApiResponse<any>>
 
   if (!response.ok) {
     const errorMessage =
-      data?.message || `Lỗi máy chủ (${response.status}) khi xóa lầu ID #${floorId}.`;
+      data?.message || `Lỗi máy chủ (${response.status}) khi xóa lầu ID #${floorId} của nhà hàng #${restaurantId}.`;
     throw new Error(errorMessage);
   }
 
-  return data as ApiResponse<any>;
+  return data as ApiResponse<null>;
 }

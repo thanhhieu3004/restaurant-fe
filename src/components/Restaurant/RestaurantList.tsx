@@ -11,7 +11,6 @@ import {
   Trash2,
   X,
   CheckCircle2,
-  AlertTriangle,
   XCircle,
   Filter,
   Building2,
@@ -23,10 +22,13 @@ import {
   List as ListIcon,
   AlertCircle,
   Radio,
+  RotateCw,
 } from 'lucide-react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import type { RestaurantStatus } from '../../types/restaurant';
 import { RestaurantDetailModal } from './RestaurantDetailModal';
+import type { RestaurantEntity } from '../../services/restaurantApi';
+
 
 export const RestaurantList: React.FC = () => {
   const {
@@ -36,6 +38,7 @@ export const RestaurantList: React.FC = () => {
     createRestaurant,
     updateRestaurant,
     deleteRestaurant,
+    reactivateRestaurant,
     refreshRestaurants,
     isSyncing,
     isApiConnected,
@@ -55,6 +58,7 @@ export const RestaurantList: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingRestaurant, setEditingRestaurant] = useState<RestaurantEntity | null>(null);
   const [deletingRestaurant, setDeletingRestaurant] = useState<RestaurantEntity | null>(null);
+  const [activatingRestaurant, setActivatingRestaurant] = useState<RestaurantEntity | null>(null);
   const [viewingRestaurantId, setViewingRestaurantId] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -156,6 +160,19 @@ export const RestaurantList: React.FC = () => {
     }
   };
 
+  const handleConfirmActivate = async () => {
+    if (!activatingRestaurant) return;
+    setIsSubmitting(true);
+    try {
+      const res = await reactivateRestaurant(activatingRestaurant.id);
+      if (res.success) {
+        setActivatingRestaurant(null);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   // Filtered Restaurants
   const filteredRestaurants = restaurants.filter((r) => {
     const query = searchQuery.toLowerCase().trim();
@@ -174,7 +191,7 @@ export const RestaurantList: React.FC = () => {
     return matchesSearch && matchesStatus;
   });
 
-  const getStatusBadge = (status: RestaurantStatus) => {
+  const getStatusBadge = (status?: RestaurantStatus | string) => {
     switch (status) {
       case 'ACTIVE':
         return {
@@ -188,11 +205,11 @@ export const RestaurantList: React.FC = () => {
           bg: 'bg-rose-50 text-rose-700 border-rose-200',
           icon: XCircle,
         };
-      case 'MAINTENANCE':
+      default:
         return {
-          label: 'Bảo trì',
-          bg: 'bg-amber-50 text-amber-700 border-amber-200',
-          icon: AlertTriangle,
+          label: status || 'Chưa xác định',
+          bg: 'bg-slate-50 text-slate-700 border-slate-200',
+          icon: AlertCircle,
         };
     }
   };
@@ -201,7 +218,6 @@ export const RestaurantList: React.FC = () => {
   const totalCount = restaurants.length;
   const activeCount = restaurants.filter((r) => r.status === 'ACTIVE').length;
   const inactiveCount = restaurants.filter((r) => r.status === 'INACTIVE').length;
-  const maintenanceCount = restaurants.filter((r) => r.status === 'MAINTENANCE').length;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
@@ -292,7 +308,7 @@ export const RestaurantList: React.FC = () => {
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div
           onClick={() => setStatusFilter('ALL')}
           className={`p-5 rounded-xl border transition-all cursor-pointer ${
@@ -340,22 +356,6 @@ export const RestaurantList: React.FC = () => {
           <p className="text-2xl font-bold text-rose-700 mt-2">{inactiveCount}</p>
           <p className="text-[11px] text-rose-600/80 mt-1">Ngưng nhận đơn đặt bàn</p>
         </div>
-
-        <div
-          onClick={() => setStatusFilter('MAINTENANCE')}
-          className={`p-5 rounded-xl border transition-all cursor-pointer ${
-            statusFilter === 'MAINTENANCE'
-              ? 'bg-amber-50/60 border-amber-300 ring-2 ring-amber-500/20'
-              : 'bg-white border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <div className="flex items-center justify-between text-amber-600">
-            <span className="text-xs font-semibold">Đang bảo trì</span>
-            <AlertTriangle className="w-4 h-4" />
-          </div>
-          <p className="text-2xl font-bold text-amber-700 mt-2">{maintenanceCount}</p>
-          <p className="text-[11px] text-amber-600/80 mt-1">Sửa chữa hạ tầng</p>
-        </div>
       </div>
 
       {/* Filter and Search Bar */}
@@ -388,13 +388,12 @@ export const RestaurantList: React.FC = () => {
             <Filter className="w-3.5 h-3.5 text-slate-400" />
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
+              onChange={(e) => setStatusFilter(e.target.value as 'ALL' | RestaurantStatus)}
               className="bg-transparent text-xs font-semibold text-slate-700 focus:outline-hidden cursor-pointer"
             >
               <option value="ALL">Tất cả trạng thái</option>
               <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
               <option value="INACTIVE">Tạm đóng cửa (INACTIVE)</option>
-              <option value="MAINTENANCE">Đang bảo trì (MAINTENANCE)</option>
             </select>
           </div>
 
@@ -592,11 +591,22 @@ export const RestaurantList: React.FC = () => {
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
 
+                    {restaurant.status === 'INACTIVE' && (
+                      <button
+                        type="button"
+                        onClick={() => setActivatingRestaurant(restaurant)}
+                        className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors cursor-pointer"
+                        title="Kích hoạt lại nhà hàng (PUT /api/restaurant/active/{id})"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => setDeletingRestaurant(restaurant)}
                       className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-white border border-transparent hover:border-slate-200 transition-colors cursor-pointer"
-                      title="Xóa nhà hàng (DELETE /api/restaurant/{id})"
+                      title="Tạm ngưng / Xóa nhà hàng (DELETE /api/restaurant/{id})"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -724,11 +734,22 @@ export const RestaurantList: React.FC = () => {
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
 
+                          {restaurant.status === 'INACTIVE' && (
+                            <button
+                              type="button"
+                              onClick={() => setActivatingRestaurant(restaurant)}
+                              className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
+                              title="Kích hoạt lại nhà hàng (PUT /api/restaurant/active/{id})"
+                            >
+                              <RotateCw className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => setDeletingRestaurant(restaurant)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                            title="Xóa"
+                            title="Tạm ngưng / Xóa"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -963,6 +984,60 @@ export const RestaurantList: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ACTIVATE RESTAURANT CONFIRMATION (PUT /api/restaurant/active/{id}) */}
+      {activatingRestaurant && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center mx-auto">
+                <RotateCw className="w-6 h-6" />
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900">
+                  Kích hoạt lại chi nhánh "{activatingRestaurant.name}"?
+                </h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Thao tác này sẽ gửi yêu cầu kích hoạt lại chi nhánh lên Backend API (<code className="text-emerald-600 font-mono">PUT /api/restaurant/active/{activatingRestaurant.id}</code>) để chuyển trạng thái thành <span className="font-semibold text-emerald-600">ACTIVE</span>. Chi nhánh sẽ mở cửa đón khách và vận hành bình thường.
+                </p>
+              </div>
+
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-left text-xs space-y-1">
+                <p className="font-semibold text-slate-800">Thông tin chi nhánh:</p>
+                <p className="text-slate-600">Mã chi nhánh: #{activatingRestaurant.id}</p>
+                <p className="text-slate-600">Địa chỉ: {activatingRestaurant.address}</p>
+                <p className="text-slate-600">Hotline: {activatingRestaurant.phone}</p>
+                <p className="text-slate-600">
+                  Trạng thái hiện tại:{' '}
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                    {activatingRestaurant.status} (Tạm ngưng)
+                  </span>
+                </p>
+              </div>
+
+              <div className="flex items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActivatingRestaurant(null)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer w-full"
+                >
+                  Hủy thao tác
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmActivate}
+                  disabled={isSubmitting}
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer shadow-xs w-full disabled:opacity-60 flex items-center justify-center gap-1.5"
+                >
+                  <RotateCw className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-spin' : ''}`} />
+                  <span>{isSubmitting ? 'Đang kích hoạt...' : 'Xác nhận kích hoạt'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

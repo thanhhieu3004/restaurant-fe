@@ -132,13 +132,29 @@ export const LoginScreen: React.FC = () => {
               </p>
             </div>
 
-            {/* Error Message Alert Banner */}
+            {/* Error or Session Expiry Notification Banner */}
             {error && (
-              <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2.5 animate-shake">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div
+                className={`mb-5 p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+                  error.includes('hết hạn') || error.includes('đăng xuất')
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                <AlertCircle
+                  className={`w-4 h-4 shrink-0 mt-0.5 ${
+                    error.includes('hết hạn') || error.includes('đăng xuất')
+                      ? 'text-amber-600'
+                      : 'text-rose-600'
+                  }`}
+                />
                 <div className="flex-1">
-                  <p className="font-semibold">Đăng nhập thất bại</p>
-                  <p className="text-rose-600/90 mt-0.5">{error}</p>
+                  <p className="font-semibold">
+                    {error.includes('hết hạn') || error.includes('đăng xuất')
+                      ? 'Thông báo phiên làm việc'
+                      : 'Đăng nhập thất bại'}
+                  </p>
+                  <p className="mt-0.5 opacity-90">{error}</p>
                 </div>
               </div>
             )}

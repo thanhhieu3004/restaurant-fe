@@ -1,6 +1,6 @@
 export type CategoryStatus = 'ACTIVE' | 'INACTIVE';
 
-export type FoodStatus = 'AVAILABLE' | 'OUT_OF_STOCK' | 'INACTIVE';
+export type FoodStatus = 'ACTIVE' | 'INACTIVE';
 
 export type ComboStatus = 'ACTIVE' | 'INACTIVE';
 

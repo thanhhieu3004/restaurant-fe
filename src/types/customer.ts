@@ -1,4 +1,4 @@
-export type CustomerStatus = 'ACTIVE' | 'VIP' | 'INACTIVE' | 'BLOCKED';
+export type CustomerStatus = 'ACTIVE' | 'INACTIVE' | 'BLOCKED';
 
 export interface CustomerEntity {
   id: number;

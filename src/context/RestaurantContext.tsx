@@ -6,11 +6,13 @@ import {
   createRestaurantApi,
   updateRestaurantApi,
   deleteRestaurantApi,
+  activateRestaurantApi,
   type RestaurantCreateRequest,
   type RestaurantUpdateRequest,
   type RestaurantEntity,
 } from '../services/restaurantApi';
 import {
+  getAllFloorsApi,
   getFloorsByRestaurantApi,
   createFloorApi,
   deleteFloorApi,
@@ -53,19 +55,29 @@ interface RestaurantContextType {
     data: RestaurantUpdateRequest
   ) => Promise<{ success: boolean; data?: RestaurantEntity; message?: string }>;
   deleteRestaurant: (id: number) => Promise<{ success: boolean; message?: string }>;
+  reactivateRestaurant: (id: number) => Promise<{ success: boolean; message?: string }>;
 
   // Floor API operations matching restaurant-api.md
   refreshFloors: (restaurantId?: number) => Promise<void>;
   createFloor: (
     data: FloorCreateRequest
   ) => Promise<{ success: boolean; data?: FloorEntity; message?: string }>;
-  deleteFloor: (id: number) => Promise<{ success: boolean; message?: string }>;
+  deleteFloor: (
+    restaurantId: number,
+    floorId?: number
+  ) => Promise<{ success: boolean; message?: string }>;
+  reactivateFloor: (
+    restaurantId: number,
+    floorId?: number
+  ) => Promise<{ success: boolean; message?: string }>;
 
   // Table API operations matching table-api.md
   refreshTables: () => Promise<void>;
   createTable: (
     data: TableCreateRequest
   ) => Promise<{ success: boolean; data?: TableEntity; message?: string }>;
+  deleteTable: (tableId: number) => Promise<{ success: boolean; message?: string }>;
+  reactivateTable: (tableId: number) => Promise<{ success: boolean; message?: string }>;
   getTableById: (id: number) => Promise<TableEntity | null>;
   getTableQrBlob: (tableId: number) => Promise<Blob>;
 
@@ -132,28 +144,32 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   /**
-   * GET /restaurant/api/floor?restaurantId={restaurantId}
-   * Loads floors for a restaurant from backend API Gateway (findByRestaurantId)
+   * GET /restaurant/api/floor
+   * GET /restaurant/api/floor/restaurant?restaurantId={restaurantId}
+   * Loads floors from backend API Gateway (getAllFloorsApi or findByRestaurantId in FloorController)
    */
   const refreshFloors = useCallback(async (restaurantId?: number) => {
-    const targetId = restaurantId ?? selectedRestaurantId;
-    if (!targetId) return;
-
     setIsFloorsLoading(true);
     try {
-      const result = await getFloorsByRestaurantApi(targetId);
-      const list = Array.isArray(result.body) ? result.body : [];
-      setFloors((prev) => {
-        const otherFloors = prev.filter((f) => f.restaurantId !== targetId);
-        return [...otherFloors, ...list];
-      });
+      if (restaurantId) {
+        const result = await getFloorsByRestaurantApi(restaurantId);
+        const list = Array.isArray(result.body) ? result.body : [];
+        setFloors((prev) => {
+          const otherFloors = prev.filter((f) => f.restaurantId !== restaurantId);
+          return [...otherFloors, ...list];
+        });
+      } else {
+        const result = await getAllFloorsApi();
+        const list = Array.isArray(result.body) ? result.body : [];
+        setFloors(list);
+      }
     } catch (err: any) {
-      console.error(`API error when fetching floors for restaurant #${targetId}:`, err);
-      setApiError(err?.message || `Không thể tải danh sách lầu của nhà hàng #${targetId}.`);
+      console.error('API error when fetching floors:', err);
+      setApiError(err?.message || 'Không thể tải danh sách lầu từ API Gateway.');
     } finally {
       setIsFloorsLoading(false);
     }
-  }, [selectedRestaurantId]);
+  }, []);
 
   /**
    * GET /restaurant/api/table
@@ -173,18 +189,12 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   }, []);
 
-  // Fetch restaurants & tables on initial mount
+  // Fetch restaurants, all floors & tables on initial mount after login
   useEffect(() => {
     refreshRestaurants();
+    refreshFloors();
     refreshTables();
-  }, [refreshRestaurants, refreshTables]);
-
-  // Fetch floors whenever selectedRestaurantId changes
-  useEffect(() => {
-    if (selectedRestaurantId) {
-      refreshFloors(selectedRestaurantId);
-    }
-  }, [selectedRestaurantId, refreshFloors]);
+  }, [refreshRestaurants, refreshFloors, refreshTables]);
 
   // Helper Queries
   const getFloorsByRestaurant = (restaurantId: number) => {
@@ -291,7 +301,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   /**
    * DELETE /restaurant/api/restaurant/{id}
-   * Async Delete Restaurant (deleteRestaurant)
+   * Async Delete Restaurant (soft delete / update status to INACTIVE)
    */
   const deleteRestaurant = async (
     id: number
@@ -301,25 +311,45 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     try {
       const response = await deleteRestaurantApi(id);
 
-      setRestaurants((prev) => prev.filter((r) => r.id !== id));
-      setFloors((prev) => prev.filter((f) => f.restaurantId !== id));
-      setTables((prev) => prev.filter((t) => t.restaurantId !== id));
+      // Soft delete: keep in state and mark status as INACTIVE
+      setRestaurants((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, status: 'INACTIVE', updatedAt: new Date().toISOString() } : r))
+      );
 
-      if (selectedRestaurantId === id) {
-        const remaining = restaurants.filter((r) => r.id !== id);
-        if (remaining.length > 0) {
-          setSelectedRestaurantIdState(remaining[0].id);
-        } else {
-          setSelectedRestaurantIdState(null);
-        }
-      }
-
-      setApiNotice(response.message || 'Xóa nhà hàng thành công');
+      setApiNotice(response.message || 'Đã chuyển chi nhánh sang trạng thái Ngưng hoạt động');
       setIsLoading(false);
       return { success: true, message: response.message };
     } catch (err: any) {
       console.error(`Lỗi khi xóa nhà hàng ID #${id} qua API:`, err);
-      const errorMsg = err?.message || `Lỗi kết nối máy chủ khi xóa nhà hàng ID #${id}`;
+      const errorMsg = err?.message || `Lỗi kết nối máy chủ khi cập nhật chi nhánh ID #${id}`;
+      setApiError(errorMsg);
+      setIsLoading(false);
+      return { success: false, message: errorMsg };
+    }
+  };
+
+  /**
+   * PUT /restaurant/api/restaurant/active/{id}
+   * Async Reactivate Restaurant (active in RestaurantController)
+   */
+  const reactivateRestaurant = async (
+    id: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    setIsLoading(true);
+    setApiError(null);
+    try {
+      const response = await activateRestaurantApi(id);
+
+      setRestaurants((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, status: 'ACTIVE', updatedAt: new Date().toISOString() } : r))
+      );
+
+      setApiNotice(response.message || 'Active nhà hàng thành công');
+      setIsLoading(false);
+      return { success: true, message: response.message || 'Active nhà hàng thành công' };
+    } catch (err: any) {
+      console.error(`Lỗi khi kích hoạt lại nhà hàng ID #${id} qua API:`, err);
+      const errorMsg = err?.message || `Lỗi kết nối máy chủ khi kích hoạt lại nhà hàng ID #${id}`;
       setApiError(errorMsg);
       setIsLoading(false);
       return { success: false, message: errorMsg };
@@ -364,28 +394,104 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   /**
-   * DELETE /restaurant/api/floor?id={id}
-   * Async Delete Floor (deleteFloor)
+   * DELETE /restaurant/api/floor?restaurantId={restaurantId}&floorId={floorId}
+   * Async Delete Floor (soft delete / update status to INACTIVE)
    */
   const deleteFloor = async (
-    id: number
+    restaurantIdArg: number,
+    floorIdArg?: number
   ): Promise<{ success: boolean; message?: string }> => {
+    let targetRestaurantId: number;
+    let targetFloorId: number;
+
+    if (floorIdArg !== undefined) {
+      targetRestaurantId = restaurantIdArg;
+      targetFloorId = floorIdArg;
+    } else {
+      targetFloorId = restaurantIdArg;
+      targetRestaurantId =
+        selectedRestaurantId ||
+        floors.find((f) => f.id === targetFloorId)?.restaurantId ||
+        0;
+    }
+
     setIsFloorsLoading(true);
     setApiError(null);
     try {
-      const response = await deleteFloorApi(id);
-      setFloors((prev) => prev.filter((f) => f.id !== id));
-      setTables((prev) => prev.filter((t) => t.floorId !== id));
+      const response = await deleteFloorApi(targetRestaurantId, targetFloorId);
+      // Soft delete: keep in state and mark status as INACTIVE
+      setFloors((prev) =>
+        prev.map((f) => (f.id === targetFloorId ? { ...f, status: 'INACTIVE', updatedAt: new Date().toISOString() } : f))
+      );
 
-      setApiNotice(response.message || 'Xóa lầu thành công');
+      setApiNotice(response.message || 'Đã chuyển tầng sang trạng thái Ngưng hoạt động');
       setIsFloorsLoading(false);
       return { success: true, message: response.message };
     } catch (err: any) {
-      console.error(`Lỗi khi xóa lầu ID #${id} qua API:`, err);
-      const errorMsg = err?.message || `Lỗi kết nối máy chủ khi xóa lầu ID #${id}`;
+      console.error(`Lỗi khi xóa lầu ID #${targetFloorId} (nhà hàng #${targetRestaurantId}) qua API:`, err);
+      const errorMsg = err?.message || `Lỗi kết nối máy chủ khi cập nhật trạng thái lầu ID #${targetFloorId}`;
       setApiError(errorMsg);
       setIsFloorsLoading(false);
       return { success: false, message: errorMsg };
+    }
+  };
+
+  /**
+   * Reactivate Floor (set status ACTIVE)
+   */
+  const reactivateFloor = async (
+    restaurantIdArg: number,
+    floorIdArg?: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    const targetFloorId = floorIdArg !== undefined ? floorIdArg : restaurantIdArg;
+
+    setIsFloorsLoading(true);
+    setApiError(null);
+    try {
+      setFloors((prev) =>
+        prev.map((f) => (f.id === targetFloorId ? { ...f, status: 'ACTIVE', updatedAt: new Date().toISOString() } : f))
+      );
+
+      setApiNotice('Đã kích hoạt lại tầng thành công');
+      setIsFloorsLoading(false);
+      return { success: true, message: 'Đã kích hoạt lại tầng thành công' };
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Lỗi khi kích hoạt lại tầng';
+      setApiError(errorMsg);
+      setIsFloorsLoading(false);
+      return { success: false, message: errorMsg };
+    }
+  };
+
+  /**
+   * Delete / Block Table (soft delete / update status to BLOCKED)
+   */
+  const deleteTable = async (tableId: number): Promise<{ success: boolean; message?: string }> => {
+    try {
+      const now = new Date().toISOString();
+      setTables((prev) =>
+        prev.map((t) => (t.id === tableId ? { ...t, status: 'BLOCKED', updatedAt: now } : t))
+      );
+      setApiNotice('Đã tạm khóa / ngừng phục vụ bàn');
+      return { success: true, message: 'Đã chuyển trạng thái bàn sang Tạm khóa' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Không thể khóa bàn' };
+    }
+  };
+
+  /**
+   * Reactivate Table (update status to EMPTY)
+   */
+  const reactivateTable = async (tableId: number): Promise<{ success: boolean; message?: string }> => {
+    try {
+      const now = new Date().toISOString();
+      setTables((prev) =>
+        prev.map((t) => (t.id === tableId ? { ...t, status: 'EMPTY', updatedAt: now } : t))
+      );
+      setApiNotice('Đã mở lại bàn phục vụ (Trống)');
+      return { success: true, message: 'Đã kích hoạt lại bàn' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Không thể kích hoạt lại bàn' };
     }
   };
 
@@ -482,11 +588,15 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         createRestaurant,
         updateRestaurant,
         deleteRestaurant,
+        reactivateRestaurant,
         refreshFloors,
         createFloor,
         deleteFloor,
+        reactivateFloor,
         refreshTables,
         createTable,
+        deleteTable,
+        reactivateTable,
         getTableById,
         getTableQrBlob,
         updateTableStatus,

@@ -39,6 +39,7 @@ interface MenuContextType {
   addCategory: (name: string) => Promise<{ success: boolean; data?: Category; message?: string }>;
   updateCategory: (id: number, name: string) => Promise<{ success: boolean; data?: Category; message?: string }>;
   deleteCategory: (id: number) => Promise<{ success: boolean; message?: string }>;
+  reactivateCategory: (id: number) => Promise<{ success: boolean; message?: string }>;
   getCategoryByIdFromApi: (id: number) => Promise<Category | null>;
 
   // Combo API State & Actions (matching combo-api.md)
@@ -55,6 +56,7 @@ interface MenuContextType {
     foodIds?: number[]
   ) => Promise<{ success: boolean; data?: ComboDto; message?: string }>;
   deleteCombo: (id: number) => Promise<{ success: boolean; message?: string }>;
+  reactivateCombo: (id: number) => Promise<{ success: boolean; message?: string }>;
 
   // Food API State & Actions (matching food-api.md)
   isLoadingFoods: boolean;
@@ -63,6 +65,8 @@ interface MenuContextType {
   addFood: (data: FoodCreateRequest) => Promise<{ success: boolean; data?: Food; message?: string }>;
   updateFood: (id: number, data: FoodUpdateRequest) => Promise<{ success: boolean; data?: Food; message?: string }>;
   deleteFood: (id: number) => Promise<{ success: boolean; data?: Food; message?: string }>;
+  reactivateFood: (id: number) => Promise<{ success: boolean; data?: Food; message?: string }>;
+  toggleFoodStatus: (id: number) => Promise<{ success: boolean; message?: string }>;
   getFoodsByCategoryFromApi: (categoryId: number) => Promise<Food[]>;
 
   // Food & Combo Global Loading State
@@ -264,7 +268,8 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Delete category via DELETE /menu/api/category/{categoryId}
+   * Delete category (soft delete / set status INACTIVE)
+   * via DELETE /menu/api/category/{categoryId}
    */
   const deleteCategory = async (
     id: number
@@ -274,18 +279,50 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const result = await deleteCategoryApi(id);
       if (result.success) {
-        setCategories((prev) => prev.filter((c) => c.id !== id));
+        // Soft delete: update status to INACTIVE instead of removing from list
+        setCategories((prev) =>
+          prev.map((c) => (c.id === id ? { ...c, status: 'INACTIVE', updatedAt: new Date().toISOString() } : c))
+        );
         return {
           success: true,
-          message: result.message || 'Xóa danh mục thành công',
+          message: result.message || 'Đã chuyển danh mục sang trạng thái Ngưng hoạt động',
         };
       } else {
-        const errorMsg = result.error || 'Không thể xóa danh mục';
+        const errorMsg = result.error || 'Không thể cập nhật trạng thái danh mục';
         setCategoryError(errorMsg);
         return { success: false, message: errorMsg };
       }
     } catch (err: any) {
       const errorMsg = err?.message || 'Lỗi khi kết nối máy chủ';
+      setCategoryError(errorMsg);
+      return { success: false, message: errorMsg };
+    } finally {
+      setIsLoadingCategories(false);
+    }
+  };
+
+  /**
+   * Reactivate category (set status ACTIVE)
+   */
+  const reactivateCategory = async (
+    id: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    setIsLoadingCategories(true);
+    setCategoryError(null);
+    try {
+      const cat = categories.find((c) => c.id === id);
+      if (cat) {
+        await updateCategoryApi(id, cat.name);
+      }
+      setCategories((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: 'ACTIVE', updatedAt: new Date().toISOString() } : c))
+      );
+      return {
+        success: true,
+        message: 'Đã kích hoạt lại danh mục thành công',
+      };
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Lỗi khi kích hoạt lại danh mục';
       setCategoryError(errorMsg);
       return { success: false, message: errorMsg };
     } finally {
@@ -374,7 +411,8 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Delete Food via PUT /menu/api/food/delete/{id} (FoodController.deleteFood)
+   * Delete Food (soft delete / set status INACTIVE)
+   * via PUT /menu/api/food/delete/{id} (FoodController.deleteFood)
    */
   const deleteFood = async (
     id: number
@@ -383,25 +421,72 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setFoodError(null);
     try {
       const result = await deleteFoodApi(id);
-      if (result.success) {
-        setFoods((prev) => prev.filter((f) => f.id !== id));
-        setComboDetails((prev) => prev.filter((cd) => cd.foodId !== id));
-        return {
-          success: true,
-          data: result.data,
-          message: result.message || 'Xóa món ăn thành công',
-        };
-      } else {
-        const errorMsg = result.error || `Không thể xóa món ăn #${id}`;
-        setFoodError(errorMsg);
-        return { success: false, message: errorMsg };
-      }
+      // Soft delete: keep food in list, mark status as INACTIVE
+      setFoods((prev) =>
+        prev.map((f) => (f.id === id ? { ...f, status: 'INACTIVE', updatedAt: new Date().toISOString() } : f))
+      );
+      return {
+        success: true,
+        data: result.data,
+        message: result.message || 'Đã chuyển món ăn sang trạng thái Ngưng hoạt động',
+      };
     } catch (err: any) {
-      const errorMsg = err?.message || 'Lỗi khi kết nối máy chủ để xóa món ăn';
+      const errorMsg = err?.message || 'Lỗi khi kết nối máy chủ để cập nhật trạng thái món ăn';
       setFoodError(errorMsg);
       return { success: false, message: errorMsg };
     } finally {
       setIsLoadingFoods(false);
+    }
+  };
+
+  /**
+   * Reactivate Food (set status ACTIVE)
+   */
+  const reactivateFood = async (
+    id: number
+  ): Promise<{ success: boolean; data?: Food; message?: string }> => {
+    setIsLoadingFoods(true);
+    setFoodError(null);
+    try {
+      const target = foods.find((f) => f.id === id);
+      if (target) {
+        await updateFoodApi(id, {
+          name: target.name,
+          price: target.price,
+          url: target.url,
+          categoryId: target.categoryId,
+          status: 'ACTIVE',
+        });
+      }
+      setFoods((prev) =>
+        prev.map((f) => (f.id === id ? { ...f, status: 'ACTIVE', updatedAt: new Date().toISOString() } : f))
+      );
+      return {
+        success: true,
+        message: 'Đã kích hoạt lại món ăn thành công',
+      };
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Lỗi khi kích hoạt lại món ăn';
+      setFoodError(errorMsg);
+      return { success: false, message: errorMsg };
+    } finally {
+      setIsLoadingFoods(false);
+    }
+  };
+
+  /**
+   * Toggle Food status between ACTIVE and INACTIVE
+   */
+  const toggleFoodStatus = async (
+    id: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    const target = foods.find((f) => f.id === id);
+    if (!target) return { success: false, message: 'Không tìm thấy món ăn' };
+
+    if (target.status === 'ACTIVE') {
+      return await deleteFood(id);
+    } else {
+      return await reactivateFood(id);
     }
   };
 
@@ -559,7 +644,8 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Delete Combo via DELETE /menu/api/combo/{comboId} (ComboController.deleteCombo)
+   * Delete Combo (soft delete / set status INACTIVE)
+   * via DELETE /menu/api/combo/{comboId} (ComboController.deleteCombo)
    */
   const deleteCombo = async (
     id: number
@@ -568,15 +654,46 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setComboError(null);
     try {
       const response = await deleteComboApi(id);
-      setCombos((prev) => prev.filter((c) => c.id !== id));
-      setComboDetails((prev) => prev.filter((cd) => cd.comboId !== id));
+      // Soft delete: keep combo in list, update status to INACTIVE
+      setCombos((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: 'INACTIVE', updatedAt: new Date().toISOString() } : c))
+      );
 
       return {
         success: true,
-        message: response.message || 'Xóa combo thành công',
+        message: response.message || 'Đã chuyển Combo sang trạng thái Ngưng hoạt động',
       };
     } catch (err: any) {
-      const errorMsg = err?.message || 'Lỗi khi kết nối máy chủ xóa combo';
+      const errorMsg = err?.message || 'Lỗi khi kết nối máy chủ cập nhật combo';
+      setComboError(errorMsg);
+      return { success: false, message: errorMsg };
+    } finally {
+      setIsLoadingCombos(false);
+    }
+  };
+
+  /**
+   * Reactivate Combo (set status ACTIVE)
+   */
+  const reactivateCombo = async (
+    id: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    setIsLoadingCombos(true);
+    setComboError(null);
+    try {
+      const combo = combos.find((c) => c.id === id);
+      if (combo) {
+        await updateCombo(id, combo.name);
+      }
+      setCombos((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: 'ACTIVE', updatedAt: new Date().toISOString() } : c))
+      );
+      return {
+        success: true,
+        message: 'Đã kích hoạt lại Combo thành công',
+      };
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Lỗi khi kích hoạt lại combo';
       setComboError(errorMsg);
       return { success: false, message: errorMsg };
     } finally {
@@ -721,6 +838,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addCategory,
         updateCategory,
         deleteCategory,
+        reactivateCategory,
         getCategoryByIdFromApi,
         isLoadingCombos,
         comboError,
@@ -731,6 +849,8 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addFood,
         updateFood,
         deleteFood,
+        reactivateFood,
+        toggleFoodStatus,
         getFoodsByCategoryFromApi,
         isLoadingMenu,
         isUsingApiData,
@@ -740,6 +860,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addCombo,
         updateCombo,
         deleteCombo,
+        reactivateCombo,
         addFoodToCombo,
         removeFoodFromCombo,
         setComboFoods,

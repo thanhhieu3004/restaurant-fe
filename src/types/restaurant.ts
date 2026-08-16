@@ -1,8 +1,8 @@
-export type RestaurantStatus = 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE';
+export type RestaurantStatus = 'ACTIVE' | 'INACTIVE';
 
-export type FloorStatus = 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' | 'CLOSED' | string;
+export type FloorStatus = 'ACTIVE' | 'INACTIVE';
 
-export type TableStatus = 'EMPTY' | 'OCCUPIED' | 'RESERVED' | 'DIRTY' | 'MAINTENANCE' | string;
+export type TableStatus = 'EMPTY' | 'RESERVED' | 'OCCUPIED' | 'DIRTY' | 'BLOCKED';
 
 export interface Restaurant {
   id: number;
@@ -14,6 +14,9 @@ export interface Restaurant {
   updatedAt: string;
 }
 
+// Alias Restaurant to RestaurantEntity for full compatibility
+export type RestaurantEntity = Restaurant;
+
 export interface Floor {
   id: number;
   restaurantId: number;
@@ -23,6 +26,9 @@ export interface Floor {
   createdAt: string;
   updatedAt: string;
 }
+
+// Alias Floor to FloorEntity for full compatibility
+export type FloorEntity = Floor;
 
 export interface FloorCreateRequest {
   index: number;
