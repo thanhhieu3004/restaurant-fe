@@ -12,22 +12,26 @@ import { CustomerProvider } from '../../context/CustomerContext';
 import { StaffProvider } from '../../context/StaffContext';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { LoginScreen } from '../Auth/LoginScreen';
-import { getAllowedTabsForRole } from '../../config/navigationConfig';
+import { TokenPayloadInspectorModal } from '../Auth/TokenPayloadInspectorModal';
+import { canAccessTab, getDefaultTabForRole } from '../../utils/rbac';
 import { Loader2 } from 'lucide-react';
 import { Outlet, useNavigate } from 'react-router-dom';
 
 export const AdminRouteLayout: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<NavigationTab>('overview');
-  const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
   const { user } = useAuth();
+  const [activeTab, setActiveTab] = useState<NavigationTab>(() => {
+    return user?.role ? getDefaultTabForRole(user.role) : 'overview';
+  });
+  const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
+  const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(false);
   const navigate = useNavigate();
 
-  // Auto-redirect to first allowed tab if activeTab is not allowed for current role
+  // Auto-redirect to default role tab if activeTab is not permitted for current role
   useEffect(() => {
     if (user?.role) {
-      const allowed = getAllowedTabsForRole(user.role);
-      if (allowed.length > 0 && !allowed.includes(activeTab)) {
-        setActiveTab(allowed[0]);
+      if (!canAccessTab(activeTab, user.role)) {
+        const defaultTab = getDefaultTabForRole(user.role);
+        setActiveTab(defaultTab);
       }
     }
   }, [user?.role, activeTab]);
@@ -48,18 +52,27 @@ export const AdminRouteLayout: React.FC = () => {
           activeTab={activeTab}
           onOpenMobileMenu={() => setIsMobileOpen(true)}
           onSwitchToCustomer={() => navigate('/customer')}
+          onOpenInspector={() => setIsInspectorOpen(true)}
         />
 
         <main className="flex-1">
           <MainContentPlaceholder
             activeTab={activeTab}
             onNavigateTab={(tab) => setActiveTab(tab)}
+            onOpenInspector={() => setIsInspectorOpen(true)}
           />
         </main>
       </div>
+
+      {/* Token Payload & Security Inspector Modal */}
+      <TokenPayloadInspectorModal
+        isOpen={isInspectorOpen}
+        onClose={() => setIsInspectorOpen(false)}
+      />
     </div>
   );
 };
+
 
 export const CustomerRouteLayout: React.FC = () => {
   const navigate = useNavigate();

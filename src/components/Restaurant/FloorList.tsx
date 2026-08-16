@@ -4,13 +4,16 @@ import {
   Plus,
   Store,
   Utensils,
-  Edit2,
   Trash2,
   X,
   CheckCircle2,
   AlertTriangle,
   XCircle,
   Users,
+  RefreshCw,
+  Loader2,
+  Calendar,
+  AlertCircle,
 } from 'lucide-react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import type { Floor, FloorStatus } from '../../types/restaurant';
@@ -20,11 +23,16 @@ export const FloorList: React.FC = () => {
     restaurants,
     selectedRestaurantId,
     setSelectedRestaurantId,
-    addFloor,
-    updateFloor,
+    isFloorsLoading,
+    createFloor,
     deleteFloor,
+    refreshFloors,
     getFloorsByRestaurant,
     getTablesByFloor,
+    apiNotice,
+    apiError,
+    clearApiNotice,
+    clearApiError,
   } = useRestaurant();
 
   const currentRestaurant =
@@ -34,68 +42,86 @@ export const FloorList: React.FC = () => {
     ? getFloorsByRestaurant(currentRestaurant.id)
     : [];
 
-  // Modal state
+  // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [editingFloor, setEditingFloor] = useState<Floor | null>(null);
-  const [deletingFloorId, setDeletingFloorId] = useState<number | null>(null);
+  const [deletingFloor, setDeletingFloor] = useState<Floor | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  // Form State
+  // Form State for FloorCreateRequest (index, restaurantId)
   const [formData, setFormData] = useState<{
     restaurantId: number;
     index: number;
-    name: string;
-    status: FloorStatus;
   }>({
-    restaurantId: selectedRestaurantId,
-    index: currentFloors.length + 1,
-    name: '',
-    status: 'ACTIVE',
+    restaurantId: selectedRestaurantId || (restaurants[0]?.id ?? 1),
+    index: currentFloors.length > 0 ? Math.max(...currentFloors.map((f) => f.index)) + 1 : 1,
   });
 
   const handleOpenAddModal = () => {
+    setFormError(null);
+    const targetRestaurantId = selectedRestaurantId || (restaurants[0]?.id ?? 1);
+    const existingFloors = getFloorsByRestaurant(targetRestaurantId);
+    const nextIndex = existingFloors.length > 0 ? Math.max(...existingFloors.map((f) => f.index)) + 1 : 1;
+
     setFormData({
-      restaurantId: selectedRestaurantId,
-      index: currentFloors.length + 1,
-      name: `Tầng ${currentFloors.length + 1}`,
-      status: 'ACTIVE',
+      restaurantId: targetRestaurantId,
+      index: nextIndex,
     });
     setIsAddModalOpen(true);
   };
 
-  const handleOpenEditModal = (floor: Floor) => {
-    setEditingFloor(floor);
-    setFormData({
-      restaurantId: floor.restaurantId,
-      index: floor.index,
-      name: floor.name || `Tầng ${floor.index}`,
-      status: floor.status,
-    });
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
-    if (editingFloor) {
-      updateFloor(editingFloor.id, {
-        restaurantId: formData.restaurantId,
-        index: formData.index,
-        name: formData.name,
-        status: formData.status,
+    if (formData.index <= 0) {
+      setFormError('Thứ tự tầng (index) phải lớn hơn hoặc bằng 1.');
+      return;
+    }
+
+    if (!formData.restaurantId) {
+      setFormError('Vui lòng chọn chi nhánh nhà hàng hợp lệ.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await createFloor({
+        index: Number(formData.index),
+        restaurantId: Number(formData.restaurantId),
       });
-      setEditingFloor(null);
-    } else {
-      addFloor({
-        restaurantId: formData.restaurantId,
-        index: formData.index,
-        name: formData.name,
-        status: formData.status,
-      });
-      setIsAddModalOpen(false);
+
+      if (res.success) {
+        setIsAddModalOpen(false);
+      } else {
+        setFormError(res.message || 'Không thể tạo tầng. Vui lòng thử lại.');
+      }
+    } catch (err: any) {
+      setFormError(err?.message || 'Đã xảy ra lỗi khi tạo tầng.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const getStatusBadge = (status: FloorStatus) => {
-    switch (status) {
+  const handleDeleteConfirm = async () => {
+    if (!deletingFloor) return;
+
+    setIsSubmitting(true);
+    try {
+      const res = await deleteFloor(deletingFloor.id);
+      if (res.success) {
+        setDeletingFloor(null);
+      }
+    } catch (err) {
+      console.error('Delete floor failed:', err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const getStatusBadge = (status?: FloorStatus) => {
+    const st = (status || 'ACTIVE').toUpperCase();
+    switch (st) {
       case 'ACTIVE':
         return {
           label: 'Đang hoạt động',
@@ -108,9 +134,11 @@ export const FloorList: React.FC = () => {
           bg: 'bg-amber-50 text-amber-700 border-amber-200',
           icon: AlertTriangle,
         };
+      case 'INACTIVE':
       case 'CLOSED':
+      default:
         return {
-          label: 'Tạm đóng cửa',
+          label: st === 'INACTIVE' ? 'Ngưng hoạt động' : 'Tạm đóng',
           bg: 'bg-rose-50 text-rose-700 border-rose-200',
           icon: XCircle,
         };
@@ -119,43 +147,90 @@ export const FloorList: React.FC = () => {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      {/* Notifications */}
+      {apiNotice && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl flex items-center justify-between text-xs font-semibold animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{apiNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearApiNotice}
+            className="text-emerald-600 hover:text-emerald-900 cursor-pointer p-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {apiError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl flex items-center justify-between text-xs font-semibold animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{apiError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={clearApiError}
+            className="text-rose-600 hover:text-rose-900 cursor-pointer p-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Top Banner */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold mb-1">
             <Layers className="w-3.5 h-3.5" />
-            <span>Sơ Đồ Tầng & Khu Vực</span>
+            <span>Quản Lý Lầu / Tầng (Floor API)</span>
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-            Quản Lý Tầng ({currentFloors.length} tầng/khu vực)
+            Danh Sách Tầng ({currentFloors.length} tầng)
           </h2>
           <p className="text-sm text-slate-500">
-            Phân chia mặt bằng, khu vực dịch vụ (Sảnh chính, VIP, Sân thượng) để quản lý sơ đồ bàn ăn.
+            Dữ liệu kết nối trực tiếp đến Spring Boot Floor Service qua API Gateway: <code className="text-xs bg-slate-100 px-1.5 py-0.5 rounded text-indigo-700 font-mono">/api/floor</code>
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-3 shrink-0 flex-wrap">
+          {/* Branch Switcher */}
           <div className="flex flex-col">
             <label className="text-[11px] text-slate-400 font-semibold uppercase">
               Chọn chi nhánh
             </label>
             <select
-              value={selectedRestaurantId}
+              value={selectedRestaurantId || ''}
               onChange={(e) => setSelectedRestaurantId(Number(e.target.value))}
               className="px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
             >
               {restaurants.map((res) => (
                 <option key={res.id} value={res.id}>
-                  {res.name}
+                  {res.name} (ID: #{res.id})
                 </option>
               ))}
             </select>
           </div>
 
+          {/* Refresh Button */}
+          <button
+            type="button"
+            onClick={() => selectedRestaurantId && refreshFloors(selectedRestaurantId)}
+            disabled={isFloorsLoading}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs transition-all shadow-2xs cursor-pointer disabled:opacity-50 mt-3 sm:mt-0"
+            title="Làm mới danh sách lầu từ Backend API"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isFloorsLoading ? 'animate-spin text-indigo-600' : ''}`} />
+            <span className="hidden sm:inline">Làm mới</span>
+          </button>
+
+          {/* Add Floor Button */}
           <button
             type="button"
             onClick={handleOpenAddModal}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer shrink-0 mt-3 sm:mt-0"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer shrink-0 mt-3 sm:mt-0"
           >
             <Plus className="w-4 h-4" />
             <span>Thêm tầng mới</span>
@@ -163,11 +238,19 @@ export const FloorList: React.FC = () => {
         </div>
       </div>
 
+      {/* Loading state indicator */}
+      {isFloorsLoading && (
+        <div className="p-4 bg-indigo-50 border border-indigo-100 rounded-xl flex items-center justify-center gap-2 text-indigo-700 text-xs font-semibold">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Đang đồng bộ danh sách lầu từ Backend API Gateway...</span>
+        </div>
+      )}
+
       {/* Floors List Card Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {currentFloors.map((fl) => {
           const floorTables = getTablesByFloor(fl.id);
-          const totalCapacity = floorTables.reduce((acc, t) => acc + t.maxPerson, 0);
+          const totalCapacity = floorTables.reduce((acc, t) => acc + (t.maxPerson || 0), 0);
           const statusObj = getStatusBadge(fl.status);
           const StatusIcon = statusObj.icon;
 
@@ -180,15 +263,20 @@ export const FloorList: React.FC = () => {
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-lg shrink-0 border border-indigo-100">
+                    <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-black text-lg shrink-0 border border-indigo-100 shadow-2xs">
                       T{fl.index}
                     </div>
                     <div>
-                      <h3 className="font-bold text-base text-slate-900 group-hover:text-indigo-600 transition-colors">
-                        {fl.name || `Tầng ${fl.index}`}
-                      </h3>
-                      <p className="text-[11px] text-slate-400 font-medium">
-                        Thứ tự chỉ mục (index): {fl.index}
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="font-bold text-base text-slate-900 group-hover:text-indigo-600 transition-colors">
+                          {fl.name || `Tầng ${fl.index}`}
+                        </h3>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                          #{fl.id}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 font-medium mt-0.5">
+                        Chỉ mục backend: <code className="text-slate-600 font-semibold">index = {fl.index}</code>
                       </p>
                     </div>
                   </div>
@@ -205,7 +293,7 @@ export const FloorList: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
                     <p className="text-[10px] text-slate-400 font-semibold uppercase flex items-center gap-1">
-                      <Utensils className="w-3.5 h-3.5 text-blue-600" />
+                      <Utensils className="w-3.5 h-3.5 text-indigo-600" />
                       <span>Tổng số bàn</span>
                     </p>
                     <p className="text-lg font-bold text-slate-900 mt-0.5">
@@ -223,6 +311,19 @@ export const FloorList: React.FC = () => {
                     </p>
                   </div>
                 </div>
+
+                {/* Timestamps if available */}
+                {(fl.createdAt || fl.updatedAt) && (
+                  <div className="text-[11px] text-slate-400 pt-1 flex items-center gap-1.5 border-t border-slate-100">
+                    <Calendar className="w-3 h-3 text-slate-400" />
+                    <span>
+                      Tạo lúc:{' '}
+                      <strong className="text-slate-600">
+                        {fl.createdAt ? new Date(fl.createdAt).toLocaleDateString('vi-VN') : 'Mới tạo'}
+                      </strong>
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Action Buttons */}
@@ -232,143 +333,127 @@ export const FloorList: React.FC = () => {
                   <span>{currentRestaurant?.name}</span>
                 </span>
 
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditModal(fl)}
-                    className="p-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                    title="Chỉnh sửa thông tin tầng"
-                  >
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeletingFloorId(fl.id)}
-                    className="p-1.5 rounded-lg text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                    title="Xóa tầng"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeletingFloor(fl)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer border border-transparent hover:border-rose-200"
+                  title="Xóa tầng này"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span className="text-[11px]">Xóa</span>
+                </button>
               </div>
             </div>
           );
         })}
       </div>
 
-      {currentFloors.length === 0 && (
-        <div className="text-center py-12 bg-white rounded-2xl border border-dashed border-slate-300">
+      {currentFloors.length === 0 && !isFloorsLoading && (
+        <div className="text-center py-14 bg-white rounded-2xl border border-dashed border-slate-300">
           <Layers className="w-12 h-12 text-slate-300 mx-auto mb-2" />
-          <p className="text-sm font-bold text-slate-700">Chưa có tầng nào ở chi nhánh này</p>
-          <p className="text-xs text-slate-500 mt-1">Bấm "Thêm tầng mới" để tạo tầng đầu tiên</p>
+          <p className="text-sm font-bold text-slate-700">Chưa có tầng nào tại chi nhánh này</p>
+          <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+            Chi nhánh {currentRestaurant?.name || ''} chưa có dữ liệu tầng. Hãy thêm tầng đầu tiên để bắt đầu quản lý bàn ăn.
+          </p>
+          <button
+            type="button"
+            onClick={handleOpenAddModal}
+            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-sm cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Thêm tầng ngay</span>
+          </button>
         </div>
       )}
 
-      {/* Add / Edit Floor Modal */}
-      {(isAddModalOpen || editingFloor) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+      {/* Add Floor Modal (matching POST /api/floor with FloorCreateRequest: index, restaurantId) */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-              <h3 className="font-bold text-base">
-                {editingFloor ? 'Chỉnh Sửa Tầng' : 'Thêm Tầng / Khu Vực Mới'}
-              </h3>
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-indigo-400" />
+                <h3 className="font-bold text-base">Thêm Tầng Mới</h3>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  setIsAddModalOpen(false);
-                  setEditingFloor(null);
-                }}
+                onClick={() => setIsAddModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleCreateSubmit} className="p-6 space-y-4">
+              {formError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Thuộc chi nhánh nhà hàng
+                  Thuộc chi nhánh nhà hàng (restaurantId) *
                 </label>
                 <select
                   value={formData.restaurantId}
                   onChange={(e) =>
                     setFormData({ ...formData, restaurantId: Number(e.target.value) })
                   }
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
                 >
                   {restaurants.map((res) => (
                     <option key={res.id} value={res.id}>
-                      {res.name}
+                      {res.name} (ID: #{res.id})
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-1">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Thứ tự tầng (index) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={formData.index}
-                    onChange={(e) =>
-                      setFormData({ ...formData, index: parseInt(e.target.value, 10) || 1 })
-                    }
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none"
-                  />
-                </div>
-
-                <div className="col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Tên hiển thị tầng / khu vực
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ví dụ: Tầng 1 - Sảnh chính"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none"
-                  />
-                </div>
-              </div>
-
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Trạng thái khu vực
+                  Chỉ số thứ tự tầng (index) *
                 </label>
-                <select
-                  value={formData.status}
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  required
+                  value={formData.index}
                   onChange={(e) =>
-                    setFormData({ ...formData, status: e.target.value as FloorStatus })
+                    setFormData({ ...formData, index: parseInt(e.target.value, 10) || 1 })
                   }
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
-                >
-                  <option value="ACTIVE">Đang hoạt động (ACTIVE)</option>
-                  <option value="MAINTENANCE">Đang bảo trì (MAINTENANCE)</option>
-                  <option value="CLOSED">Tạm đóng cửa (CLOSED)</option>
-                </select>
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:bg-white focus:outline-none"
+                  placeholder="Ví dụ: 1, 2, 3..."
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Payload gửi đến Spring Boot API: <code className="font-mono text-slate-600 font-semibold">{`{ "index": ${formData.index}, "restaurantId": ${formData.restaurantId} }`}</code>
+                </p>
               </div>
 
               <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsAddModalOpen(false);
-                    setEditingFloor(null);
-                  }}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-100 cursor-pointer"
+                  onClick={() => setIsAddModalOpen(false)}
+                  disabled={isSubmitting}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-100 cursor-pointer disabled:opacity-50"
                 >
                   Hủy bỏ
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm cursor-pointer"
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-sm cursor-pointer disabled:opacity-50"
                 >
-                  {editingFloor ? 'Cập nhật' : 'Thêm tầng'}
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Đang lưu...</span>
+                    </>
+                  ) : (
+                    <span>Tạo tầng</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -376,36 +461,44 @@ export const FloorList: React.FC = () => {
         </div>
       )}
 
-      {/* Delete Floor Confirmation Modal */}
-      {deletingFloorId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+      {/* Delete Floor Confirmation Modal (matching DELETE /api/floor?id={id}) */}
+      {deletingFloor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 overflow-hidden p-6 space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-slate-900">Xác nhận xóa tầng này?</h3>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Xóa tầng sẽ đồng thời xóa toàn bộ các bàn ăn thuộc tầng này.
+              <h3 className="font-bold text-base text-slate-900">
+                Xác nhận xóa Tầng {deletingFloor.index}?
+              </h3>
+              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                Hành động này sẽ gọi <code className="font-mono text-rose-600 bg-rose-50 px-1 py-0.5 rounded">DELETE /api/floor?id={deletingFloor.id}</code> và xóa toàn bộ các bàn ăn thuộc tầng này.
               </p>
             </div>
             <div className="flex items-center justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setDeletingFloorId(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-100 cursor-pointer"
+                onClick={() => setDeletingFloor(null)}
+                disabled={isSubmitting}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-100 cursor-pointer disabled:opacity-50"
               >
                 Hủy
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  deleteFloor(deletingFloorId);
-                  setDeletingFloorId(null);
-                }}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs shadow-sm cursor-pointer"
+                onClick={handleDeleteConfirm}
+                disabled={isSubmitting}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs shadow-sm cursor-pointer disabled:opacity-50"
               >
-                Xóa ngay
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Đang xóa...</span>
+                  </>
+                ) : (
+                  <span>Xóa ngay</span>
+                )}
               </button>
             </div>
           </div>

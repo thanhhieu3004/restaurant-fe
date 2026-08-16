@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type {
   Order,
   OrderDetail,
@@ -17,13 +17,13 @@ import {
   canTransitionFoodOrderStatus,
   canTransitionDetailStatus,
 } from '../types/order';
-import {
-  initialOrders,
-  initialOrderDetails,
-  initialFoodOrders,
-  initialFoodOrderDetails,
-} from '../mock/initialOrderData';
 import { useRestaurant } from './RestaurantContext';
+import {
+  cookFoodApi,
+  soldOutFoodApi,
+  cancelFoodApi,
+  fetchFoodOrdersByRestaurantApi,
+} from '../services/kitchenApi';
 
 interface OrderContextType {
   orders: Order[];
@@ -81,12 +81,14 @@ interface OrderContextType {
     foodOrderId: number,
     foodId: number,
     newStatus: DetailStatus
-  ) => { success: boolean; message?: string };
+  ) => Promise<{ success: boolean; message?: string }>;
 
   batchUpdateFoodOrderDetails: (
     foodOrderId: number,
     newStatus: DetailStatus
   ) => { success: boolean; message?: string };
+
+  refreshFoodOrdersByRestaurant: (restaurantId: number) => Promise<void>;
 
   // Helper Queries
   getOrderWithDetails: (orderId: number) => OrderWithDetails | undefined;
@@ -113,36 +115,36 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [orders, setOrders] = useState<Order[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_ORDERS);
-      return saved ? JSON.parse(saved) : initialOrders;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return initialOrders;
+      return [];
     }
   });
 
   const [orderDetails, setOrderDetails] = useState<OrderDetail[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_ORDER_DETAILS);
-      return saved ? JSON.parse(saved) : initialOrderDetails;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return initialOrderDetails;
+      return [];
     }
   });
 
   const [foodOrders, setFoodOrders] = useState<FoodOrder[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_FOOD_ORDERS);
-      return saved ? JSON.parse(saved) : initialFoodOrders;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return initialFoodOrders;
+      return [];
     }
   });
 
   const [foodOrderDetails, setFoodOrderDetails] = useState<FoodOrderDetail[]>(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_KEY_FOOD_ORDER_DETAILS);
-      return saved ? JSON.parse(saved) : initialFoodOrderDetails;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return initialFoodOrderDetails;
+      return [];
     }
   });
 
@@ -438,12 +440,59 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { success: true };
   };
 
-  // FoodOrderDetail Status update with auto-check if all details are processed
-  const updateFoodOrderDetailStatus = (
+  // Load / refresh food orders by restaurant from backend API (GET /kitchen/api/food-order/restaurant/{restaurantId})
+  const refreshFoodOrdersByRestaurant = useCallback(async (restaurantId: number) => {
+    if (!restaurantId) return;
+    const result = await fetchFoodOrdersByRestaurantApi(restaurantId);
+    if (result.success && result.data) {
+      const dtos = result.data;
+      const newFoodOrders: FoodOrder[] = [];
+      const newFoodOrderDetails: FoodOrderDetail[] = [];
+
+      dtos.forEach((dto) => {
+        newFoodOrders.push({
+          id: dto.id,
+          status: dto.status,
+          tableId: dto.tableId,
+          floorId: dto.floorId,
+          restaurantId: dto.restaurantId,
+          orderId: dto.orderId,
+          orderCreatedAt: dto.createdAt || new Date().toISOString(),
+          createdAt: dto.createdAt || new Date().toISOString(),
+          updatedAt: dto.updatedAt || new Date().toISOString(),
+        });
+
+        dto.lDetailDtos?.forEach((detail, idx) => {
+          newFoodOrderDetails.push({
+            foodOrderId: dto.id,
+            foodId: detail.foodId || idx + 1,
+            foodName: detail.foodName,
+            quantity: detail.quantity,
+            price: detail.price || 0,
+            status: detail.status,
+          });
+        });
+      });
+
+      setFoodOrders((prev) => {
+        const otherResOrders = prev.filter((fo) => fo.restaurantId !== restaurantId);
+        return [...otherResOrders, ...newFoodOrders];
+      });
+
+      setFoodOrderDetails((prev) => {
+        const newFoIds = new Set(newFoodOrders.map((fo) => fo.id));
+        const otherDetails = prev.filter((d) => !newFoIds.has(d.foodOrderId));
+        return [...otherDetails, ...newFoodOrderDetails];
+      });
+    }
+  }, []);
+
+  // FoodOrderDetail Status update with API calls (cook, sold-out, cancel) and auto-check if all details are processed
+  const updateFoodOrderDetailStatus = async (
     foodOrderId: number,
     foodId: number,
     newStatus: DetailStatus
-  ): { success: boolean; message?: string } => {
+  ): Promise<{ success: boolean; message?: string }> => {
     const detail = foodOrderDetails.find(
       (d) => d.foodOrderId === foodOrderId && d.foodId === foodId
     );
@@ -459,6 +508,26 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return {
         success: false,
         message: `Không thể chuyển trạng thái món bếp từ '${detail.status}' sang '${newStatus}'.`,
+      };
+    }
+
+    const targetFo = foodOrders.find((fo) => fo.id === foodOrderId);
+    const orderId = targetFo ? targetFo.orderId : 1;
+
+    let apiResult: { success: boolean; message?: string; error?: string } = { success: true };
+
+    if (newStatus === 'COOKED') {
+      apiResult = await cookFoodApi(foodOrderId, foodId, orderId);
+    } else if (newStatus === 'SOLD_OUT') {
+      apiResult = await soldOutFoodApi(foodOrderId, foodId, orderId);
+    } else if (newStatus === 'CANCELLED') {
+      apiResult = await cancelFoodApi(foodOrderId, foodId, orderId);
+    }
+
+    if (!apiResult.success) {
+      return {
+        success: false,
+        message: apiResult.error || apiResult.message || 'Lỗi khi cập nhật trạng thái món với máy chủ.',
       };
     }
 
@@ -486,7 +555,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return updated;
     });
 
-    return { success: true };
+    return { success: true, message: apiResult.message };
   };
 
   // Batch update food order details in a single ticket
@@ -626,10 +695,10 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const resetToDefaultOrderData = () => {
-    setOrders(initialOrders);
-    setOrderDetails(initialOrderDetails);
-    setFoodOrders(initialFoodOrders);
-    setFoodOrderDetails(initialFoodOrderDetails);
+    setOrders([]);
+    setOrderDetails([]);
+    setFoodOrders([]);
+    setFoodOrderDetails([]);
     localStorage.removeItem(LOCAL_STORAGE_KEY_ORDERS);
     localStorage.removeItem(LOCAL_STORAGE_KEY_ORDER_DETAILS);
     localStorage.removeItem(LOCAL_STORAGE_KEY_FOOD_ORDERS);
@@ -650,6 +719,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateFoodOrderStatus,
         updateFoodOrderDetailStatus,
         batchUpdateFoodOrderDetails,
+        refreshFoodOrdersByRestaurant,
         addItemsToOrder,
         removeOrderDetailItem,
         getOrderWithDetails,

@@ -1,7 +1,7 @@
-import type { AuthUser } from '../types/auth';
+import type { AuthUser, JwtPayload } from '../types/auth';
 import type { KeycloakRole } from '../types/staff';
 
-export interface LoginResponseBody {
+export interface KeycloakTokenBody {
   access_token: string;
   expires_in: number;
   refresh_expires_in: number;
@@ -12,38 +12,18 @@ export interface LoginResponseBody {
   scope?: string;
 }
 
-export interface LoginResponse {
-  access_token?: string;
-  expires_in?: number;
-  refresh_expires_in?: number;
-  refresh_token?: string;
-  token_type?: string;
-  'not-before-policy'?: number;
-  session_state?: string;
-  scope?: string;
-  message?: string;
-  body?: LoginResponseBody;
-  error?: string;
+export interface ApiResponse<T> {
+  body: T | null;
+  message: string;
 }
 
-export interface JwtPayload {
-  sub?: string;
-  preferred_username?: string;
-  email?: string;
-  name?: string;
-  realm_access?: {
-    roles?: string[];
-  };
-  resource_access?: Record<string, { roles?: string[] }>;
-  exp?: number;
-  iat?: number;
-  [key: string]: any;
-}
+export type LoginApiResponse = ApiResponse<KeycloakTokenBody>;
 
 /**
- * Parses JWT token base64 payload safely without external dependencies
+ * Parses JWT token base64 payload safely and decodes Unicode/UTF-8
  */
 export function parseJwtPayload(token: string): JwtPayload | null {
+  if (!token || typeof token !== 'string') return null;
   try {
     const parts = token.split('.');
     if (parts.length < 2) return null;
@@ -57,72 +37,150 @@ export function parseJwtPayload(token: string): JwtPayload | null {
     );
     return JSON.parse(jsonPayload);
   } catch (err) {
-    console.warn('Could not parse JWT token payload:', err);
+    console.error('Không thể giải mã JWT Token:', err);
     return null;
   }
 }
 
 /**
- * Extracts AuthUser object from Keycloak JWT access token
+ * Normalizes and extracts Keycloak roles from token claims
  */
-export function extractUserFromToken(accessToken: string, defaultUsername = ''): AuthUser {
-  const payload = parseJwtPayload(accessToken);
-  const username = payload?.preferred_username || defaultUsername || 'user';
-  const email = payload?.email || `${username}@restaurant.com`;
+export function extractRolesFromPayload(payload: JwtPayload): {
+  primaryRole: KeycloakRole;
+  matchedRoles: KeycloakRole[];
+  allRealmRoles: string[];
+  resourceRoles: Record<string, string[]>;
+} {
+  const allRealmRoles: string[] = Array.isArray(payload.realm_access?.roles)
+    ? payload.realm_access.roles
+    : [];
 
-  // Extract roles array from Keycloak realm_access claim
-  const realmRoles: string[] = payload?.realm_access?.roles || [];
-  
-  let role: KeycloakRole = 'ADMIN';
-  if (realmRoles.includes('ADMIN') || realmRoles.includes('ROLE_ADMIN')) {
-    role = 'ADMIN';
-  } else if (realmRoles.includes('WAITER') || realmRoles.includes('ROLE_WAITER')) {
-    role = 'WAITER';
-  } else if (realmRoles.includes('KITCHEN') || realmRoles.includes('ROLE_KITCHEN')) {
-    role = 'KITCHEN';
-  } else if (username.toLowerCase().includes('waiter')) {
-    role = 'WAITER';
-  } else if (username.toLowerCase().includes('kitchen')) {
-    role = 'KITCHEN';
+  const resourceRoles: Record<string, string[]> = {};
+  if (payload.resource_access && typeof payload.resource_access === 'object') {
+    Object.entries(payload.resource_access).forEach(([clientKey, clientObj]) => {
+      if (Array.isArray(clientObj?.roles)) {
+        resourceRoles[clientKey] = clientObj.roles;
+      }
+    });
   }
 
-  let title = 'Quản trị viên Hệ thống';
-  if (role === 'WAITER') title = 'Nhân viên Phục vụ Bàn';
-  if (role === 'KITCHEN') title = 'Bếp Trưởng (KDS)';
+  // Combine realm roles + any client resource roles
+  const combinedRoles = new Set<string>([
+    ...allRealmRoles.map((r) => r.toUpperCase()),
+    ...Object.values(resourceRoles).flatMap((roles) => roles.map((r) => r.toUpperCase())),
+  ]);
+
+  const matchedRoles: KeycloakRole[] = [];
+
+  if (combinedRoles.has('ADMIN') || combinedRoles.has('ROLE_ADMIN')) {
+    matchedRoles.push('ADMIN');
+  }
+  if (combinedRoles.has('KITCHEN') || combinedRoles.has('ROLE_KITCHEN')) {
+    matchedRoles.push('KITCHEN');
+  }
+  if (combinedRoles.has('WAITER') || combinedRoles.has('ROLE_WAITER')) {
+    matchedRoles.push('WAITER');
+  }
+
+  // Default to ADMIN if no recognized role or fallback
+  let primaryRole: KeycloakRole = 'ADMIN';
+  if (matchedRoles.includes('ADMIN')) {
+    primaryRole = 'ADMIN';
+  } else if (matchedRoles.includes('KITCHEN')) {
+    primaryRole = 'KITCHEN';
+  } else if (matchedRoles.includes('WAITER')) {
+    primaryRole = 'WAITER';
+  } else if (matchedRoles.length > 0) {
+    primaryRole = matchedRoles[0];
+  }
 
   return {
-    id: payload?.sub || `usr-${Date.now()}`,
-    username,
-    fullName: payload?.name || username,
-    role,
-    email,
-    shift: 'Ca Sáng (08:00 - 16:00)',
-    restaurantName: 'Chi nhánh Hoàng Cầu',
-    title,
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150',
+    primaryRole,
+    matchedRoles: matchedRoles.length > 0 ? matchedRoles : [primaryRole],
+    allRealmRoles,
+    resourceRoles,
   };
 }
 
 /**
- * Performs POST /api/auth/login as specified in auth-api.md
- * @PostMapping("/login")
- * public ResponseEntity<?> login(@RequestParam String username, @RequestParam String password)
+ * Extracts AuthUser object from real Keycloak JWT access token payload
  */
-export async function loginApi(username: string, password: string): Promise<LoginResponse> {
-  const params = new URLSearchParams({
+export function extractUserFromToken(accessToken: string, defaultUsername = ''): AuthUser {
+  const payload = parseJwtPayload(accessToken);
+  if (!payload) {
+    throw new Error('Mã access_token không hợp lệ hoặc sai định dạng JWT');
+  }
+
+  const username: string =
+    payload.preferred_username ||
+    payload.username ||
+    payload.sub ||
+    defaultUsername ||
+    'admin';
+
+  let fullName: string = typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : '';
+  if (!fullName && (payload.given_name || payload.family_name)) {
+    fullName = `${payload.family_name || ''} ${payload.given_name || ''}`.trim();
+  }
+  if (!fullName) {
+    fullName = username;
+  }
+
+  const email: string = payload.email || `${username}@restaurant.com`;
+  const { primaryRole, matchedRoles, allRealmRoles, resourceRoles } = extractRolesFromPayload(payload);
+
+  let title = 'Quản trị viên Hệ thống';
+  if (primaryRole === 'WAITER') title = 'Nhân viên Phục vụ Bàn';
+  if (primaryRole === 'KITCHEN') title = 'Bếp Trưởng / Nhân viên Bếp (KDS)';
+
+  return {
+    id: payload.sub || `usr-${Date.now()}`,
     username,
-    password,
+    fullName,
+    role: primaryRole,
+    roles: matchedRoles,
+    allRealmRoles,
+    resourceRoles,
+    email,
+    shift: 'Ca Sáng (08:00 - 16:00)',
+    restaurantName: 'Hệ thống Nhà hàng RestaurantOS',
+    title,
+    tokenPayload: payload,
+    tokenExpiresAt: payload.exp ? payload.exp * 1000 : undefined,
+    tokenIssuedAt: payload.iat ? payload.iat * 1000 : undefined,
+  };
+}
+
+/**
+ * Generates Authorization header with Bearer token
+ */
+export function getAuthHeader(token?: string | null): Record<string, string> {
+  const storedToken = token || localStorage.getItem('restaurant_os_auth_token');
+  if (storedToken) {
+    return { Authorization: `Bearer ${storedToken}` };
+  }
+  return {};
+}
+
+/**
+ * Calls real backend API Gateway login endpoint according to auth-api.md:
+ * Path: /identity/api/auth/login
+ * Method: POST
+ * Params: @RequestParam String username, @RequestParam String password (truyền qua Query URL, không cần body)
+ */
+export async function loginApi(username: string, password: string): Promise<LoginApiResponse> {
+  const params = new URLSearchParams({
+    username: username.trim(),
+    password: password.trim(),
   });
 
-  // POST request to /api/auth/login with params
+  // Gọi endpoint proxy /api/auth/login với query params (không cần body)
   const url = `/api/auth/login?${params.toString()}`;
   const response = await fetch(url, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
     },
-    body: params.toString(),
   });
 
   const text = await response.text();
@@ -130,13 +188,31 @@ export async function loginApi(username: string, password: string): Promise<Logi
   try {
     data = JSON.parse(text);
   } catch {
-    data = { message: text };
+    data = { message: text, body: null };
   }
 
   if (!response.ok) {
-    const errorMsg = data?.message || data?.error_description || data?.error || `Đăng nhập thất bại (HTTP ${response.status})`;
+    const errorMsg =
+      data?.message ||
+      data?.error_description ||
+      data?.error ||
+      `Đăng nhập thất bại (Mã lỗi HTTP: ${response.status})`;
     throw new Error(errorMsg);
   }
 
-  return data as LoginResponse;
+  if (!data?.body?.access_token && !data?.access_token) {
+    throw new Error(data?.message || 'Phản hồi từ máy chủ không chứa access_token');
+  }
+
+  // Chuẩn hóa nếu server trả trực tiếp token hay bọc trong ApiResponse { message, body }
+  if (!data.body && data.access_token) {
+    data = {
+      message: data.message || 'Đăng nhập thành công',
+      body: data,
+    };
+  }
+
+  return data as LoginApiResponse;
 }
+
+

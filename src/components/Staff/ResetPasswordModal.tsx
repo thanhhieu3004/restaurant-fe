@@ -34,7 +34,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
 
   if (!isOpen || !staff) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
 
@@ -43,7 +43,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
       return;
     }
 
-    const res = resetPassword(staff.id, mode === 'direct' ? newPassword : undefined, mode === 'email');
+    const res = await resetPassword(staff.id, mode === 'direct' ? newPassword : undefined, mode === 'email');
 
     if (res.success) {
       setFeedback({ type: 'success', message: res.message });

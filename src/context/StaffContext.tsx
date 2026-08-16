@@ -1,57 +1,50 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import type { Staff, KeycloakConfig, StaffActivityLog, KeycloakRole } from '../types/staff';
-import { initialStaffs, initialKeycloakConfig, initialStaffLogs } from '../mock/initialStaffData';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import type { Staff, KeycloakConfig, StaffActivityLog, KeycloakRole, StaffShift } from '../types/staff';
+import {
+  getAllUsersApi,
+  getUserRolesApi,
+  registerUserApi,
+  updateUserApi,
+  updatePasswordApi,
+  updateUserRolesApi,
+  deleteUserApi,
+} from '../services/identityApi';
 
 interface StaffContextType {
   staffs: Staff[];
+  isLoading: boolean;
+  error: string | null;
   keycloakConfig: KeycloakConfig;
   activityLogs: StaffActivityLog[];
   addStaff: (
     staffData: Omit<Staff, 'id' | 'createdAt' | 'keycloakRealm' | 'fullName'>,
     password?: string,
     sendEmailRequiredAction?: boolean
-  ) => Staff;
-  updateStaff: (id: string, staffData: Partial<Staff>) => void;
-  deleteStaff: (id: string) => void;
-  toggleStaffStatus: (id: string) => void;
-  updateStaffRole: (id: string, newRole: KeycloakRole) => void;
+  ) => Promise<Staff>;
+  updateStaff: (id: string, staffData: Partial<Staff>) => Promise<void>;
+  deleteStaff: (id: string) => Promise<void>;
+  toggleStaffStatus: (id: string) => Promise<void>;
+  updateStaffRole: (id: string, newRole: KeycloakRole) => Promise<void>;
   resetPassword: (
     id: string,
     newPassword?: string,
     sendEmailAction?: boolean
-  ) => { success: boolean; message: string };
+  ) => Promise<{ success: boolean; message: string }>;
   updateKeycloakConfig: (config: Partial<KeycloakConfig>) => void;
   syncKeycloakUsers: () => Promise<boolean>;
   resetToDefaultData: () => void;
 }
 
-const STAFF_STORAGE_KEY = 'restaurant_staffs_data_v1';
 const KEYCLOAK_CONFIG_STORAGE_KEY = 'restaurant_keycloak_config_v1';
 const STAFF_LOGS_STORAGE_KEY = 'restaurant_staff_logs_v1';
+const UI_METADATA_STORAGE_KEY = 'restaurant_staff_ui_meta_v1';
 
 const StaffContext = createContext<StaffContextType | undefined>(undefined);
 
-// Generate UUID for simulated Keycloak user creation
-function generateUUID() {
-  return 'f' + Math.random().toString(36).substring(2, 9) + '-' +
-    Math.random().toString(36).substring(2, 6) + '-4' +
-    Math.random().toString(36).substring(2, 5) + '-a' +
-    Math.random().toString(36).substring(2, 5) + '-' +
-    Math.random().toString(36).substring(2, 12);
-}
-
 export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [staffs, setStaffs] = useState<Staff[]>(() => {
-    const saved = localStorage.getItem(STAFF_STORAGE_KEY);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse saved staff data', e);
-      }
-    }
-    return initialStaffs;
-  });
+  const [staffs, setStaffs] = useState<Staff[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [keycloakConfig, setKeycloakConfig] = useState<KeycloakConfig>(() => {
     const saved = localStorage.getItem(KEYCLOAK_CONFIG_STORAGE_KEY);
@@ -62,7 +55,13 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         console.error('Failed to parse Keycloak config', e);
       }
     }
-    return initialKeycloakConfig;
+    return {
+      realm: 'restaurant-os',
+      authServerUrl: 'http://localhost:8080/auth',
+      clientId: 'restaurant-app',
+      connectionStatus: 'connected',
+      lastSyncAt: '',
+    };
   });
 
   const [activityLogs, setActivityLogs] = useState<StaffActivityLog[]>(() => {
@@ -74,13 +73,28 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         console.error('Failed to parse staff logs', e);
       }
     }
-    return initialStaffLogs;
+    return [];
   });
 
-  // Sync state to local storage
-  useEffect(() => {
-    localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(staffs));
-  }, [staffs]);
+  // Local storage cache for UI-only properties (phone, shift, restaurantId, restaurantName, notes, avatarUrl)
+  const getUiMetaCache = (): Record<string, Partial<Staff>> => {
+    try {
+      const saved = localStorage.getItem(UI_METADATA_STORAGE_KEY);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const saveUiMetaCache = (userId: string, meta: Partial<Staff>) => {
+    try {
+      const cache = getUiMetaCache();
+      cache[userId] = { ...cache[userId], ...meta };
+      localStorage.setItem(UI_METADATA_STORAGE_KEY, JSON.stringify(cache));
+    } catch (e) {
+      console.error('Failed to save UI meta cache', e);
+    }
+  };
 
   useEffect(() => {
     localStorage.setItem(KEYCLOAK_CONFIG_STORAGE_KEY, JSON.stringify(keycloakConfig));
@@ -90,7 +104,13 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     localStorage.setItem(STAFF_LOGS_STORAGE_KEY, JSON.stringify(activityLogs));
   }, [activityLogs]);
 
-  const addLog = (staffId: string, staffName: string, action: string, details: string, status: 'SUCCESS' | 'WARNING' | 'FAILED' = 'SUCCESS') => {
+  const addLog = (
+    staffId: string,
+    staffName: string,
+    action: string,
+    details: string,
+    status: 'SUCCESS' | 'WARNING' | 'FAILED' = 'SUCCESS'
+  ) => {
     const newLog: StaffActivityLog = {
       id: `log-${Date.now()}`,
       staffId,
@@ -104,131 +124,236 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActivityLogs((prev) => [newLog, ...prev.slice(0, 49)]);
   };
 
-  // Add new staff (Keycloak User creation API simulation)
-  const addStaff = (
+  // Fetch users from identity API Gateway
+  const fetchUsersFromBackend = useCallback(async (): Promise<boolean> => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await getAllUsersApi();
+      const userReps = res.body || [];
+      const uiMeta = getUiMetaCache();
+
+      // Fetch roles for each user
+      const mappedStaffs: Staff[] = await Promise.all(
+        userReps.map(async (u) => {
+          let role: KeycloakRole = 'WAITER';
+          let additionalRoles: string[] = ['offline_access'];
+
+          try {
+            const rolesRes = await getUserRolesApi(u.id);
+            const roleNames = (rolesRes.body || []).map((r) => r.name || '').filter(Boolean);
+            if (roleNames.length > 0) additionalRoles = roleNames;
+
+            const uRolesUpper = roleNames.map((r) => r.toUpperCase());
+            if (uRolesUpper.includes('ADMIN') || uRolesUpper.includes('ROLE_ADMIN')) {
+              role = 'ADMIN';
+            } else if (uRolesUpper.includes('KITCHEN') || uRolesUpper.includes('ROLE_KITCHEN')) {
+              role = 'KITCHEN';
+            } else if (uRolesUpper.includes('WAITER') || uRolesUpper.includes('ROLE_WAITER')) {
+              role = 'WAITER';
+            }
+          } catch (e) {
+            console.warn(`Could not fetch roles for user ${u.id}:`, e);
+          }
+
+          const meta = uiMeta[u.id] || {};
+          const firstName = u.firstName || '';
+          const lastName = u.lastName || '';
+          const fullName = `${lastName} ${firstName}`.trim() || u.username;
+
+          return {
+            id: u.id,
+            username: u.username,
+            email: u.email || '',
+            firstName,
+            lastName,
+            fullName,
+            phone: meta.phone || '',
+            role,
+            additionalRoles,
+            restaurantId: meta.restaurantId || 1,
+            restaurantName: meta.restaurantName || '',
+            enabled: u.enabled ?? true,
+            emailVerified: u.emailVerified ?? false,
+            avatarUrl: meta.avatarUrl || '',
+            createdAt: u.createdTimestamp
+              ? new Date(u.createdTimestamp).toISOString()
+              : new Date().toISOString(),
+            lastLogin: meta.lastLogin || '',
+            shift: (meta.shift as StaffShift) || 'Xoay ca',
+            keycloakRealm: keycloakConfig.realm,
+            keycloakGroups: meta.keycloakGroups || ['/Staff'],
+            notes: meta.notes || '',
+          };
+        })
+      );
+
+      setStaffs(mappedStaffs);
+      setIsLoading(false);
+      return true;
+    } catch (err: any) {
+      console.error('Error fetching staff list from API Gateway:', err);
+      setError(err?.message || 'Không thể kết nối đến hệ thống Identity API Gateway');
+      setIsLoading(false);
+      return false;
+    }
+  }, [keycloakConfig.realm]);
+
+  useEffect(() => {
+    fetchUsersFromBackend();
+  }, [fetchUsersFromBackend]);
+
+  // Add new staff via POST /identity/api/register
+  const addStaff = async (
     staffData: Omit<Staff, 'id' | 'createdAt' | 'keycloakRealm' | 'fullName'>,
     password?: string,
     sendEmailRequiredAction = false
-  ): Staff => {
-    const newId = generateUUID();
-    const fullName = `${staffData.lastName} ${staffData.firstName}`.trim();
-    const nowIso = new Date().toISOString();
+  ): Promise<Staff> => {
+    await registerUserApi({
+      username: staffData.username,
+      email: staffData.email,
+      password: password || '123456',
+      role: staffData.role,
+    });
 
-    const newStaff: Staff = {
-      ...staffData,
-      id: newId,
-      fullName,
-      createdAt: nowIso,
-      keycloakRealm: keycloakConfig.realm,
-      lastLogin: 'Chưa từng đăng nhập',
+    // Save UI meta cache for optional fields
+    const tempId = staffData.username;
+    saveUiMetaCache(tempId, {
+      phone: staffData.phone,
+      restaurantId: staffData.restaurantId,
+      restaurantName: staffData.restaurantName,
+      shift: staffData.shift,
+      notes: staffData.notes,
+      avatarUrl: staffData.avatarUrl,
+    });
+
+    // Re-sync staff list from API
+    await fetchUsersFromBackend();
+
+    const createdStaff = staffs.find((s) => s.username === staffData.username) || {
+      id: tempId,
+      username: staffData.username,
+      email: staffData.email,
+      firstName: staffData.firstName,
+      lastName: staffData.lastName,
+      fullName: `${staffData.lastName} ${staffData.firstName}`.trim(),
+      phone: staffData.phone,
+      role: staffData.role,
       additionalRoles: staffData.additionalRoles || ['offline_access'],
+      restaurantId: staffData.restaurantId,
+      restaurantName: staffData.restaurantName,
+      enabled: staffData.enabled ?? true,
+      emailVerified: false,
+      avatarUrl: staffData.avatarUrl,
+      createdAt: new Date().toISOString(),
+      lastLogin: 'Chưa từng đăng nhập',
+      shift: staffData.shift,
+      keycloakRealm: keycloakConfig.realm,
+      keycloakGroups: ['/Staff'],
+      notes: staffData.notes,
     };
 
-    setStaffs((prev) => [newStaff, ...prev]);
+    let logDetail = `Đã đăng ký user Keycloak [${staffData.username}] với Role [${staffData.role}] qua API`;
+    if (sendEmailRequiredAction) logDetail += ' + Yêu cầu UPDATE_PASSWORD';
 
-    let logDetail = `Tạo mới Keycloak User [${staffData.username}] với Role [${staffData.role}]`;
-    if (password) {
-      logDetail += ' + Cài đặt mật khẩu ban đầu';
-    }
-    if (sendEmailRequiredAction) {
-      logDetail += ' + Đã gửi email kích hoạt UPDATE_PASSWORD';
-    }
+    addLog(createdStaff.id, `${createdStaff.fullName} (${staffData.role})`, 'Keycloak User Created', logDetail, 'SUCCESS');
 
-    addLog(newId, `${fullName} (${staffData.role})`, 'Keycloak User Created', logDetail, 'SUCCESS');
-
-    return newStaff;
+    return createdStaff;
   };
 
-  // Update existing staff profile
-  const updateStaff = (id: string, staffData: Partial<Staff>) => {
-    let updatedStaffName = '';
+  // Update existing staff profile via PUT /identity/api/users/{userId}
+  const updateStaff = async (id: string, staffData: Partial<Staff>) => {
+    const current = staffs.find((s) => s.id === id);
+    const newFirstName = staffData.firstName !== undefined ? staffData.firstName : current?.firstName;
+    const newLastName = staffData.lastName !== undefined ? staffData.lastName : current?.lastName;
+    const newEmail = staffData.email !== undefined ? staffData.email : current?.email;
+    const newEnabled = staffData.enabled !== undefined ? staffData.enabled : current?.enabled;
+
+    await updateUserApi(id, {
+      email: newEmail,
+      firstName: newFirstName,
+      lastName: newLastName,
+      enabled: newEnabled,
+    });
+
+    saveUiMetaCache(id, {
+      phone: staffData.phone,
+      restaurantId: staffData.restaurantId,
+      restaurantName: staffData.restaurantName,
+      shift: staffData.shift,
+      notes: staffData.notes,
+    });
+
+    const newFullName = `${newLastName || ''} ${newFirstName || ''}`.trim() || current?.username || 'Nhân viên';
+
     setStaffs((prev) =>
-      prev.map((s) => {
-        if (s.id === id) {
-          const newFirstName = staffData.firstName !== undefined ? staffData.firstName : s.firstName;
-          const newLastName = staffData.lastName !== undefined ? staffData.lastName : s.lastName;
-          const newFullName = `${newLastName} ${newFirstName}`.trim();
-          updatedStaffName = newFullName;
-          return {
-            ...s,
-            ...staffData,
-            fullName: newFullName,
-          };
-        }
-        return s;
-      })
+      prev.map((s) => (s.id === id ? { ...s, ...staffData, fullName: newFullName } : s))
     );
 
-    addLog(id, updatedStaffName || 'Nhân viên', 'Profile Updated', 'Cập nhật thông tin nhân sự trên hệ thống', 'SUCCESS');
+    addLog(id, newFullName, 'Profile Updated', 'Cập nhật thông tin nhân sự thành công qua Identity API', 'SUCCESS');
   };
 
-  // Delete staff / Keycloak User
-  const deleteStaff = (id: string) => {
+  // Delete staff via DELETE /identity/api/users/{userId}
+  const deleteStaff = async (id: string) => {
     const target = staffs.find((s) => s.id === id);
-    if (target) {
-      setStaffs((prev) => prev.filter((s) => s.id !== id));
-      addLog(id, target.fullName, 'Keycloak User Deleted', `Xóa vĩnh viễn user ${target.username} khỏi Keycloak Realm ${keycloakConfig.realm}`, 'WARNING');
-    }
+    await deleteUserApi(id);
+
+    setStaffs((prev) => prev.filter((s) => s.id !== id));
+    addLog(
+      id,
+      target?.fullName || id,
+      'Keycloak User Deleted',
+      `Đã xóa user ${target?.username || id} qua Identity API`,
+      'WARNING'
+    );
   };
 
   // Toggle Enabled/Disabled Keycloak user status
-  const toggleStaffStatus = (id: string) => {
-    let targetName = '';
-    let newStatus = false;
-    let username = '';
+  const toggleStaffStatus = async (id: string) => {
+    const target = staffs.find((s) => s.id === id);
+    if (!target) return;
 
-    setStaffs((prev) =>
-      prev.map((s) => {
-        if (s.id === id) {
-          targetName = s.fullName;
-          newStatus = !s.enabled;
-          username = s.username;
-          return { ...s, enabled: newStatus };
-        }
-        return s;
-      })
-    );
+    const newStatus = !target.enabled;
+    await updateUserApi(id, {
+      email: target.email,
+      firstName: target.firstName,
+      lastName: target.lastName,
+      enabled: newStatus,
+    });
+
+    setStaffs((prev) => prev.map((s) => (s.id === id ? { ...s, enabled: newStatus } : s)));
 
     addLog(
       id,
-      targetName || username,
+      target.fullName,
       newStatus ? 'Keycloak User Enabled' : 'Keycloak User Disabled',
-      `Thay đổi trạng thái tài khoản ${username} sang ${newStatus ? 'HOẠT ĐỘNG (enabled: true)' : 'KHÓA TÀI KHOẢN (enabled: false)'}`,
+      `Chuyển trạng thái user ${target.username} sang ${newStatus ? 'ENABLED' : 'DISABLED'} qua API`,
       newStatus ? 'SUCCESS' : 'WARNING'
     );
   };
 
-  // Change staff Keycloak Role (ADMIN, KITCHEN, WAITER)
-  const updateStaffRole = (id: string, newRole: KeycloakRole) => {
-    let targetName = '';
-    let oldRole = '';
+  // Change staff Keycloak Role via PUT /identity/api/users/{userId}/roles
+  const updateStaffRole = async (id: string, newRole: KeycloakRole) => {
+    const target = staffs.find((s) => s.id === id);
+    await updateUserRolesApi(id, [newRole]);
 
-    setStaffs((prev) =>
-      prev.map((s) => {
-        if (s.id === id) {
-          targetName = s.fullName;
-          oldRole = s.role;
-          return { ...s, role: newRole };
-        }
-        return s;
-      })
-    );
+    setStaffs((prev) => prev.map((s) => (s.id === id ? { ...s, role: newRole } : s)));
 
     addLog(
       id,
-      targetName,
+      target?.fullName || id,
       'Keycloak Role Mapped',
-      `Chuyển đổi Client Role Keycloak từ [${oldRole}] sang [${newRole}]`,
+      `Cập nhật role Keycloak của user [${target?.username}] thành [${newRole}] qua API`,
       'SUCCESS'
     );
   };
 
-  // Reset password or trigger Keycloak UPDATE_PASSWORD email
-  const resetPassword = (
+  // Reset password via PUT /identity/api/users/{userId}/password?newPassword=...
+  const resetPassword = async (
     id: string,
     newPassword?: string,
     sendEmailAction = false
-  ): { success: boolean; message: string } => {
+  ): Promise<{ success: boolean; message: string }> => {
     const target = staffs.find((s) => s.id === id);
     if (!target) {
       return { success: false, message: 'Không tìm thấy thông tin nhân viên' };
@@ -239,30 +364,38 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         id,
         target.fullName,
         'Send UPDATE_PASSWORD Email',
-        `Gửi mail hành động Keycloak UPDATE_PASSWORD tới email ${target.email}`,
+        `Khởi tạo hành động đổi mật khẩu qua email ${target.email}`,
         'SUCCESS'
       );
       return {
         success: true,
-        message: `Đã gửi liên kết đặt lại mật khẩu Keycloak tới email ${target.email}`,
+        message: `Đã kích hoạt quy trình gửi mail đổi mật khẩu tới ${target.email}`,
       };
     }
 
-    if (newPassword) {
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự' };
+    }
+
+    try {
+      const res = await updatePasswordApi(id, newPassword);
       addLog(
         id,
         target.fullName,
         'Direct Password Reset',
-        `ADMIN thay đổi trực tiếp mật khẩu cho tài khoản Keycloak ${target.username}`,
+        `Cập nhật mật khẩu trực tiếp cho user ${target.username} qua Identity API`,
         'SUCCESS'
       );
       return {
         success: true,
-        message: `Đặt lại mật khẩu thành công cho tài khoản Keycloak [${target.username}]`,
+        message: res.message || `Đã cập nhật mật khẩu cho user [${target.username}]`,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || 'Cập nhật mật khẩu thất bại',
       };
     }
-
-    return { success: false, message: 'Cần nhập mật khẩu mới hoặc chọn gửi email' };
   };
 
   // Update Keycloak Server Configuration
@@ -278,40 +411,27 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Sync Users from Keycloak API
   const syncKeycloakUsers = async (): Promise<boolean> => {
     setKeycloakConfig((prev) => ({ ...prev, connectionStatus: 'connecting' }));
-    
-    // Simulate API network request delay
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-
+    const ok = await fetchUsersFromBackend();
     setKeycloakConfig((prev) => ({
       ...prev,
-      connectionStatus: 'connected',
-      lastSyncAt: `Vừa đồng bộ thành công (${new Date().toLocaleTimeString('vi-VN')})`,
+      connectionStatus: ok ? 'connected' : 'disconnected',
+      lastSyncAt: `Đồng bộ lúc ${new Date().toLocaleTimeString('vi-VN')}`,
     }));
-
-    addLog(
-      'system',
-      'Keycloak Realm Sync Engine',
-      'Keycloak Admin REST API Sync',
-      `Đồng bộ hoàn tất ${staffs.length} tài khoản từ Realm [${keycloakConfig.realm}]`,
-      'SUCCESS'
-    );
-
-    return true;
+    return ok;
   };
 
   const resetToDefaultData = () => {
-    setStaffs(initialStaffs);
-    setKeycloakConfig(initialKeycloakConfig);
-    setActivityLogs(initialStaffLogs);
-    localStorage.removeItem(STAFF_STORAGE_KEY);
-    localStorage.removeItem(KEYCLOAK_CONFIG_STORAGE_KEY);
-    localStorage.removeItem(STAFF_LOGS_STORAGE_KEY);
+    setStaffs([]);
+    setError(null);
+    fetchUsersFromBackend();
   };
 
   return (
     <StaffContext.Provider
       value={{
         staffs,
+        isLoading,
+        error,
         keycloakConfig,
         activityLogs,
         addStaff,

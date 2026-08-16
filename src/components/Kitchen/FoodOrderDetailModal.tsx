@@ -27,8 +27,14 @@ export const FoodOrderDetailModal: React.FC<FoodOrderDetailModalProps> = ({
   const { updateFoodOrderDetailStatus, updateFoodOrderStatus, batchUpdateFoodOrderDetails } =
     useOrder();
 
-  const handleUpdateItemStatus = (foodId: number, status: DetailStatus) => {
-    updateFoodOrderDetailStatus(foodOrder.id, foodId, status);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleUpdateItemStatus = async (foodId: number, status: DetailStatus) => {
+    setActionError(null);
+    const result = await updateFoodOrderDetailStatus(foodOrder.id, foodId, status);
+    if (!result.success && result.message) {
+      setActionError(result.message);
+    }
   };
 
   const handleCompleteAll = () => {
@@ -137,6 +143,12 @@ export const FoodOrderDetailModal: React.FC<FoodOrderDetailModalProps> = ({
 
         {/* Detail Items Table */}
         <div className="p-5 overflow-y-auto flex-1 space-y-4">
+          {actionError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 font-medium text-xs">
+              {actionError}
+            </div>
+          )}
+
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Danh sách món ăn cần chế biến (FoodOrderDetailEntity)

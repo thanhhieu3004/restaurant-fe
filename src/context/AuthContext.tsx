@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import type { AuthUser, AuthContextType } from '../types/auth';
-import { loginApi, extractUserFromToken } from '../services/authApi';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import type { AuthUser, AuthContextType, JwtPayload } from '../types/auth';
+import { loginApi, extractUserFromToken, parseJwtPayload } from '../services/authApi';
+import { refreshTokenApi } from '../services/identityApi';
 
 const AUTH_STORAGE_KEY = 'restaurant_os_auth_user';
 const TOKEN_STORAGE_KEY = 'restaurant_os_auth_token';
@@ -14,26 +15,70 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Restore stored session on mount
+  const refreshToken = useCallback(async (): Promise<boolean> => {
+    try {
+      const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+      if (!storedRefreshToken) {
+        return false;
+      }
+      const data = await refreshTokenApi(storedRefreshToken);
+      const tokenBody = data?.body || data;
+      const newAccessToken = tokenBody?.access_token;
+      const newRefreshToken = tokenBody?.refresh_token;
+
+      if (!newAccessToken) {
+        return false;
+      }
+
+      const extractedUser = extractUserFromToken(newAccessToken, user?.username);
+      setUser(extractedUser);
+      setToken(newAccessToken);
+
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(extractedUser));
+      localStorage.setItem(TOKEN_STORAGE_KEY, newAccessToken);
+      if (newRefreshToken) {
+        localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, newRefreshToken);
+      }
+      return true;
+    } catch (err) {
+      console.error('Lỗi làm mới token (Refresh Token):', err);
+      return false;
+    }
+  }, [user?.username]);
+
+  // Restore stored session on mount & attempt refresh if expired
   useEffect(() => {
     const initAuth = async () => {
       try {
         const storedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
         const storedUser = localStorage.getItem(AUTH_STORAGE_KEY);
+        const storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
 
         if (storedToken) {
-          setToken(storedToken);
-          if (storedUser) {
-            try {
-              const parsedUser: AuthUser = JSON.parse(storedUser);
-              setUser(parsedUser);
-            } catch {
+          const payload = parseJwtPayload(storedToken);
+          const isExpired = payload?.exp ? payload.exp * 1000 < Date.now() : false;
+
+          if (isExpired && storedRefreshToken) {
+            const success = await refreshToken();
+            if (!success) {
+              localStorage.removeItem(AUTH_STORAGE_KEY);
+              localStorage.removeItem(TOKEN_STORAGE_KEY);
+              localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+            }
+          } else {
+            setToken(storedToken);
+            if (storedUser) {
+              try {
+                const parsedUser: AuthUser = JSON.parse(storedUser);
+                setUser(parsedUser);
+              } catch {
+                const extracted = extractUserFromToken(storedToken);
+                setUser(extracted);
+              }
+            } else {
               const extracted = extractUserFromToken(storedToken);
               setUser(extracted);
             }
-          } else {
-            const extracted = extractUserFromToken(storedToken);
-            setUser(extracted);
           }
         }
       } catch (err) {
@@ -44,7 +89,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     initAuth();
-  }, []);
+  }, [refreshToken]);
+
+  const tokenPayload: JwtPayload | null = useMemo(() => {
+    if (user?.tokenPayload) return user.tokenPayload;
+    if (token) return parseJwtPayload(token);
+    return null;
+  }, [user?.tokenPayload, token]);
 
   const login = async (username: string, password: string): Promise<boolean> => {
     setIsLoading(true);
@@ -52,9 +103,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const data = await loginApi(username, password);
-
-      const accessToken = data.access_token || data.body?.access_token;
-      const refreshToken = data.refresh_token || data.body?.refresh_token;
+      const tokenBody = data.body;
+      const accessToken = tokenBody?.access_token;
+      const refreshToken = tokenBody?.refresh_token;
 
       if (!accessToken) {
         throw new Error(data.message || 'Không nhận được mã xác thực (access_token) từ máy chủ!');
@@ -102,10 +153,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         token,
+        tokenPayload,
         isAuthenticated: !!user,
         isLoading,
         error,
         login,
+        refreshToken,
         logout,
         clearError,
       }}
@@ -114,6 +167,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     </AuthContext.Provider>
   );
 };
+
 
 export const useAuth = () => {
   const context = useContext(AuthContext);

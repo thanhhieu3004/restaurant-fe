@@ -18,6 +18,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   RotateCw,
+  RefreshCw,
 } from 'lucide-react';
 import { useMenu } from '../../context/MenuContext';
 import type { Food, FoodStatus } from '../../types/food';
@@ -34,12 +35,13 @@ export const FoodList: React.FC = () => {
   const {
     foods,
     categories,
+    isLoadingFoods,
+    foodError,
+    refetchFoods,
     addFood,
     updateFood,
     deleteFood,
-    isLoadingMenu,
-    isUsingApiData,
-    refetchMenuFromApi,
+    isLoadingCategories,
   } = useMenu();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,7 +49,7 @@ export const FoodList: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | FoodStatus>('ALL');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
 
-  // Pagination State (Spring Boot page is 0-indexed, UI display is 1-indexed)
+  // Pagination State (Frontend pagination over fetched API food list)
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(8);
   const [jumpPageInput, setJumpPageInput] = useState<string>('');
@@ -55,6 +57,7 @@ export const FoodList: React.FC = () => {
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingFood, setEditingFood] = useState<Food | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form Fields
   const [name, setName] = useState('');
@@ -66,11 +69,29 @@ export const FoodList: React.FC = () => {
 
   // Delete Confirm State
   const [deletingFood, setDeletingFood] = useState<Food | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Toast / Feedback message
+  const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
+    setToastMessage({ type, text });
+    setTimeout(() => {
+      setToastMessage(null);
+    }, 4000);
+  };
 
   // Reset to Page 1 when filters or pageSize change
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, selectedCategoryId, statusFilter, pageSize]);
+
+  // Set default categoryId if empty when categories load
+  useEffect(() => {
+    if (categories.length > 0 && (!categoryId || !categories.some(c => c.id === categoryId))) {
+      setCategoryId(categories[0].id);
+    }
+  }, [categories, categoryId]);
 
   // Filter Foods
   const filteredFoods = foods.filter((food) => {
@@ -138,7 +159,7 @@ export const FoodList: React.FC = () => {
     setFormError('');
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -160,48 +181,126 @@ export const FoodList: React.FC = () => {
       url.trim() ||
       'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
 
-    if (editingFood) {
-      updateFood(editingFood.id, {
-        name: trimmedName,
-        price,
-        url: finalUrl,
-        categoryId,
-        status,
-      });
-      setEditingFood(null);
-    } else {
-      addFood({
-        name: trimmedName,
-        price,
-        url: finalUrl,
-        categoryId,
-        status,
-      });
-      setIsAddModalOpen(false);
-    }
-
-    setName('');
+    setIsSubmitting(true);
     setFormError('');
-  };
 
-  const handleDeleteConfirm = () => {
-    if (deletingFood) {
-      deleteFood(deletingFood.id);
-      setDeletingFood(null);
+    try {
+      if (editingFood) {
+        const res = await updateFood(editingFood.id, {
+          name: trimmedName,
+          price,
+          url: finalUrl,
+          categoryId,
+          status,
+        });
+
+        if (res.success) {
+          showToast(res.message || 'Cập nhật món ăn thành công!');
+          setEditingFood(null);
+          setName('');
+        } else {
+          setFormError(res.message || 'Không thể cập nhật món ăn.');
+        }
+      } else {
+        const res = await addFood({
+          name: trimmedName,
+          price,
+          url: finalUrl,
+          categoryId,
+          status,
+        });
+
+        if (res.success) {
+          showToast(res.message || 'Tạo món ăn thành công!');
+          setIsAddModalOpen(false);
+          setName('');
+        } else {
+          setFormError(res.message || 'Không thể tạo món ăn.');
+        }
+      }
+    } catch (err: any) {
+      setFormError(err?.message || 'Có lỗi xảy ra khi gọi API.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const handleQuickStatusToggle = (food: Food) => {
+  const handleDeleteConfirm = async () => {
+    if (!deletingFood) return;
+    setIsDeleting(true);
+    try {
+      const res = await deleteFood(deletingFood.id);
+      if (res.success) {
+        showToast(res.message || 'Xóa món ăn thành công!');
+        setDeletingFood(null);
+      } else {
+        showToast(res.message || 'Không thể xóa món ăn.', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi kết nối máy chủ để xóa món.', 'error');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleQuickStatusToggle = async (food: Food) => {
     let nextStatus: FoodStatus = 'AVAILABLE';
     if (food.status === 'AVAILABLE') nextStatus = 'OUT_OF_STOCK';
     else if (food.status === 'OUT_OF_STOCK') nextStatus = 'INACTIVE';
     else nextStatus = 'AVAILABLE';
 
-    updateFood(food.id, { status: nextStatus });
+    try {
+      const res = await updateFood(food.id, {
+        name: food.name,
+        price: food.price,
+        url: food.url,
+        categoryId: food.categoryId,
+        status: nextStatus,
+      });
+
+      if (res.success) {
+        showToast(`Đã chuyển trạng thái sang ${nextStatus}`);
+      } else {
+        showToast(res.message || 'Lỗi chuyển trạng thái', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi kết nối máy chủ', 'error');
+    }
+  };
+
+  const handleCategoryFilterChange = (val: string) => {
+    const nextVal = val === 'ALL' ? 'ALL' : Number(val);
+    setSelectedCategoryId(nextVal);
+    refetchFoods(nextVal);
   };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div
+          className={`fixed top-4 right-4 z-50 flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold animate-in fade-in slide-in-from-top-2 duration-200 ${
+            toastMessage.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          {toastMessage.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          )}
+          <span>{toastMessage.text}</span>
+          <button
+            type="button"
+            onClick={() => setToastMessage(null)}
+            className="ml-2 text-slate-400 hover:text-slate-600"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Top Banner */}
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -213,34 +312,28 @@ export const FoodList: React.FC = () => {
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono text-[11px]">
               <span>GET /api/food</span>
             </div>
-            {isUsingApiData ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                API Gateway Sync
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200">
-                Local Data Mode
-              </span>
-            )}
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              API Gateway Sync
+            </span>
           </div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-            Quản lý danh sách món ăn & Phân trang Frontend
+            Quản lý danh sách món ăn
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">
-            Lấy toàn bộ danh sách món ăn từ API (`GET /api/food`) và thực hiện phân trang ở frontend tương tự như Combo và Danh mục.
+            Tương tác trực tiếp với Backend FoodController qua API Gateway (GET, POST, PUT, DELETE) không qua dữ liệu mẫu.
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => refetchMenuFromApi()}
-            disabled={isLoadingMenu}
-            className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-all cursor-pointer shadow-2xs"
+            onClick={() => refetchFoods(selectedCategoryId)}
+            disabled={isLoadingFoods}
+            className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-all cursor-pointer shadow-2xs disabled:opacity-50"
             title="Làm mới dữ liệu từ API"
           >
-            <RotateCw className={`w-4 h-4 ${isLoadingMenu ? 'animate-spin text-blue-600' : ''}`} />
+            <RotateCw className={`w-4 h-4 ${isLoadingFoods ? 'animate-spin text-blue-600' : ''}`} />
           </button>
           <button
             type="button"
@@ -253,6 +346,23 @@ export const FoodList: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Error Alert if any */}
+      {foodError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{foodError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => refetchFoods(selectedCategoryId)}
+            className="px-3 py-1 bg-rose-600 text-white rounded-lg text-[11px] font-semibold hover:bg-rose-700 transition-colors shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -316,14 +426,11 @@ export const FoodList: React.FC = () => {
             />
           </div>
 
-          {/* Category Dropdown Filter */}
+          {/* Category Dropdown Filter (uses GET /api/food/category/{id}) */}
           <select
             value={selectedCategoryId}
-            onChange={(e) =>
-              setSelectedCategoryId(
-                e.target.value === 'ALL' ? 'ALL' : Number(e.target.value)
-              )
-            }
+            onChange={(e) => handleCategoryFilterChange(e.target.value)}
+            disabled={isLoadingCategories}
             className="w-full sm:w-48 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
           >
             <option value="ALL">Tất cả danh mục ({categories.length})</option>
@@ -409,8 +516,16 @@ export const FoodList: React.FC = () => {
         </div>
       </div>
 
+      {/* Loading Indicator */}
+      {isLoadingFoods && (
+        <div className="py-8 text-center flex flex-col items-center justify-center gap-2 text-slate-500">
+          <RefreshCw className="w-6 h-6 animate-spin text-blue-600" />
+          <span className="text-xs font-medium">Đang đồng bộ dữ liệu món ăn từ Backend...</span>
+        </div>
+      )}
+
       {/* Main Content Area: Table vs Grid */}
-      {viewMode === 'table' ? (
+      {!isLoadingFoods && viewMode === 'table' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -433,7 +548,9 @@ export const FoodList: React.FC = () => {
                         Không tìm thấy món ăn nào
                       </p>
                       <p className="text-xs text-slate-400 mt-1">
-                        Hãy thử điều chỉnh từ khóa hoặc bộ lọc danh mục.
+                        {foods.length === 0
+                          ? 'Chưa có dữ liệu món ăn trên hệ thống. Hãy thêm món ăn mới.'
+                          : 'Hãy thử điều chỉnh từ khóa hoặc bộ lọc danh mục.'}
                       </p>
                     </td>
                   </tr>
@@ -468,7 +585,7 @@ export const FoodList: React.FC = () => {
                         <td className="py-3 px-4">
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold">
                             <Layers className="w-3 h-3 text-blue-500" />
-                            <span>{cat?.name || 'Chưa phân loại'}</span>
+                            <span>{cat?.name || `Danh mục #${food.categoryId}`}</span>
                           </span>
                         </td>
                         <td className="py-3 px-4 font-bold text-slate-900 text-sm">
@@ -478,7 +595,7 @@ export const FoodList: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleQuickStatusToggle(food)}
-                            title="Bấm để chuyển nhanh trạng thái"
+                            title="Bấm để chuyển nhanh trạng thái (gọi PUT /api/food/{id})"
                             className="cursor-pointer group/btn inline-block"
                           >
                             {food.status === 'AVAILABLE' && (
@@ -507,7 +624,7 @@ export const FoodList: React.FC = () => {
                               type="button"
                               onClick={() => handleOpenEdit(food)}
                               className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                              title="Sửa thông tin món"
+                              title="Sửa thông tin món (PUT /api/food/{id})"
                             >
                               <Edit2 className="w-4 h-4" />
                             </button>
@@ -515,7 +632,7 @@ export const FoodList: React.FC = () => {
                               type="button"
                               onClick={() => setDeletingFood(food)}
                               className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                              title="Xóa món ăn"
+                              title="Xóa món ăn (PUT /api/food/delete/{id})"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -529,8 +646,10 @@ export const FoodList: React.FC = () => {
             </table>
           </div>
         </div>
-      ) : (
-        /* Grid Cards View */
+      )}
+
+      {/* Grid Cards View */}
+      {!isLoadingFoods && viewMode === 'grid' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {paginatedFoods.length === 0 ? (
             <div className="col-span-full py-12 text-center text-slate-400 bg-white rounded-2xl border border-slate-200">
@@ -539,7 +658,9 @@ export const FoodList: React.FC = () => {
                 Không tìm thấy món ăn nào
               </p>
               <p className="text-xs text-slate-400 mt-1">
-                Hãy thử điều chỉnh từ khóa hoặc bộ lọc danh mục.
+                {foods.length === 0
+                  ? 'Chưa có dữ liệu món ăn trên hệ thống. Hãy thêm món ăn mới.'
+                  : 'Hãy thử điều chỉnh từ khóa hoặc bộ lọc danh mục.'}
               </p>
             </div>
           ) : (
@@ -563,7 +684,7 @@ export const FoodList: React.FC = () => {
                     />
                     <div className="absolute top-2 left-2">
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur-xs text-slate-800 text-[11px] font-bold shadow-2xs">
-                        {cat?.name || 'Món ăn'}
+                        {cat?.name || `Mục #${food.categoryId}`}
                       </span>
                     </div>
 
@@ -572,6 +693,7 @@ export const FoodList: React.FC = () => {
                         type="button"
                         onClick={() => handleOpenEdit(food)}
                         className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs text-slate-700 hover:text-blue-600 transition-colors cursor-pointer shadow-2xs"
+                        title="Sửa thông tin món"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
@@ -579,6 +701,7 @@ export const FoodList: React.FC = () => {
                         type="button"
                         onClick={() => setDeletingFood(food)}
                         className="p-1.5 rounded-lg bg-white/90 backdrop-blur-xs text-slate-700 hover:text-rose-600 transition-colors cursor-pointer shadow-2xs"
+                        title="Xóa món ăn"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -604,6 +727,7 @@ export const FoodList: React.FC = () => {
                         type="button"
                         onClick={() => handleQuickStatusToggle(food)}
                         className="cursor-pointer"
+                        title="Chuyển trạng thái nhanh"
                       >
                         {food.status === 'AVAILABLE' && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
@@ -769,7 +893,7 @@ export const FoodList: React.FC = () => {
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Utensils className="w-5 h-5 text-blue-600" />
                 <span>
-                  {editingFood ? 'Chỉnh sửa thông tin món ăn' : 'Thêm món ăn mới'}
+                  {editingFood ? `Chỉnh sửa món ăn #${editingFood.id}` : 'Thêm món ăn mới'}
                 </span>
               </h3>
               <button
@@ -803,6 +927,7 @@ export const FoodList: React.FC = () => {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                  required
                 />
               </div>
 
@@ -819,6 +944,8 @@ export const FoodList: React.FC = () => {
                       value={price}
                       onChange={(e) => setPrice(Number(e.target.value))}
                       className="w-full pl-3 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      required
+                      min={1000}
                     />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
                       ₫
@@ -838,11 +965,15 @@ export const FoodList: React.FC = () => {
                     onChange={(e) => setCategoryId(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {categories.length === 0 ? (
+                      <option value={1}>Danh mục mặc định (1)</option>
+                    ) : (
+                      categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>
@@ -934,19 +1065,28 @@ export const FoodList: React.FC = () => {
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => {
                     setIsAddModalOpen(false);
                     setEditingFood(null);
                   }}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Hủy bỏ
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors cursor-pointer shadow-sm shadow-blue-500/20"
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors cursor-pointer shadow-sm shadow-blue-500/20 disabled:opacity-50"
                 >
-                  {editingFood ? 'Lưu cập nhật' : 'Tạo món ăn'}
+                  {isSubmitting ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Đang xử lý...</span>
+                    </>
+                  ) : (
+                    <span>{editingFood ? 'Lưu cập nhật' : 'Tạo món ăn'}</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -967,24 +1107,33 @@ export const FoodList: React.FC = () => {
                 Xóa món ăn khỏi hệ thống?
               </h3>
               <p className="text-xs text-slate-500">
-                Bạn có chắc muốn xóa món <span className="font-bold text-slate-900">"{deletingFood.name}"</span>? Món ăn này cũng sẽ bị loại bỏ khỏi tất cả Combo liên quan.
+                Bạn có chắc muốn xóa món <span className="font-bold text-slate-900">"{deletingFood.name}"</span> (ID: #{deletingFood.id})? Hệ thống sẽ gọi API <code className="bg-slate-100 px-1 py-0.5 rounded font-mono text-[10px]">PUT /api/food/delete/{deletingFood.id}</code>.
               </p>
             </div>
 
             <div className="flex items-center justify-center gap-2 pt-2">
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={() => setDeletingFood(null)}
-                className="w-1/2 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors cursor-pointer"
+                className="w-1/2 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 Hủy
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleDeleteConfirm}
-                className="w-1/2 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition-colors cursor-pointer shadow-sm"
+                className="inline-flex items-center justify-center gap-1 w-1/2 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition-colors cursor-pointer shadow-sm disabled:opacity-50"
               >
-                Xóa ngay
+                {isDeleting ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Đang xóa...</span>
+                  </>
+                ) : (
+                  <span>Xóa ngay</span>
+                )}
               </button>
             </div>
           </div>

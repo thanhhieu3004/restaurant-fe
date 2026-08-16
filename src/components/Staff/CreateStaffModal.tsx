@@ -47,10 +47,11 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
   const [avatarUrl, setAvatarUrl] = useState('');
 
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -95,35 +96,42 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
           : '1524504388940-b1c1722653e1'
       }?w=150&auto=format&fit=crop&q=80`;
 
-    addStaff(
-      {
-        username: username.trim().toLowerCase(),
-        email: email.trim().toLowerCase(),
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        phone: phone.trim(),
-        role,
-        restaurantId: Number(restaurantId),
-        restaurantName,
-        shift,
-        enabled,
-        emailVerified,
-        avatarUrl: finalAvatar,
-        notes: notes.trim(),
-      },
-      password,
-      sendUpdatePasswordEmail
-    );
+    setIsSubmitting(true);
+    try {
+      await addStaff(
+        {
+          username: username.trim().toLowerCase(),
+          email: email.trim().toLowerCase(),
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          phone: phone.trim(),
+          role,
+          restaurantId: Number(restaurantId),
+          restaurantName,
+          shift,
+          enabled,
+          emailVerified,
+          avatarUrl: finalAvatar,
+          notes: notes.trim(),
+        },
+        password,
+        sendUpdatePasswordEmail
+      );
 
-    // Reset & close
-    setUsername('');
-    setEmail('');
-    setFirstName('');
-    setLastName('');
-    setPhone('');
-    setPassword('');
-    setNotes('');
-    onClose();
+      // Reset & close
+      setUsername('');
+      setEmail('');
+      setFirstName('');
+      setLastName('');
+      setPhone('');
+      setPassword('');
+      setNotes('');
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Đăng ký nhân viên thất bại');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -448,10 +456,11 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all shadow-md shadow-blue-500/20 flex items-center gap-2 cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold text-xs transition-all shadow-md shadow-blue-500/20 flex items-center gap-2 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
-              <span>Tạo Nhân Viên Trong Keycloak</span>
+              <span>{isSubmitting ? 'Đang tạo nhân viên...' : 'Tạo Nhân Viên Trong Keycloak'}</span>
             </button>
           </div>
         </form>

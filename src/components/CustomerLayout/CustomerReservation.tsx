@@ -17,7 +17,7 @@ import { useCustomer } from '../../context/CustomerContext';
 
 export const CustomerReservation: React.FC = () => {
   const { restaurants, floors, tables } = useRestaurant();
-  const { addReservation } = useReservation();
+  const { reserveTable } = useReservation();
   const { customers, getLoyaltyPoints } = useCustomer();
 
   const [selectedRestId, setSelectedRestId] = useState<number>(restaurants[0]?.id || 1);
@@ -39,6 +39,8 @@ export const CustomerReservation: React.FC = () => {
 
   const [isSuccess, setIsSuccess] = useState<boolean>(false);
   const [createdReservationId, setCreatedReservationId] = useState<number | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const availableFloors = floors.filter((f) => f.restaurantId === selectedRestId);
   const availableTables = tables.filter(
@@ -51,7 +53,7 @@ export const CustomerReservation: React.FC = () => {
 
   const points = matchedCustomer ? getLoyaltyPoints(matchedCustomer.id) : 0;
 
-  const handleBook = (e: React.FormEvent) => {
+  const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!customerName.trim() || !customerPhone.trim()) {
@@ -59,27 +61,35 @@ export const CustomerReservation: React.FC = () => {
       return;
     }
 
-    const checkinIso = new Date(`${checkinDate}T${checkinTime}:00`).toISOString();
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
+      const checkinIso = new Date(`${checkinDate}T${checkinTime}:00`).toISOString();
 
-    const newRes = addReservation({
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      restaurantId: selectedRestId,
-      floorId: selectedFloorId,
-      tableId: selectedTableId,
-      checkin: checkinIso,
-      numberOfGuests,
-      note,
-      status: 'CONFIRMED',
-    });
+      const res = await reserveTable({
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        restaurantId: selectedRestId,
+        floorId: selectedFloorId,
+        tableId: selectedTableId,
+        checkin: checkinIso,
+        numberOfGuests,
+        note: note.trim() || undefined,
+      });
 
-    setCreatedReservationId(newRes.id);
-    setIsSuccess(true);
+      setCreatedReservationId(res.id);
+      setIsSuccess(true);
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Không thể gửi yêu cầu đặt bàn');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleReset = () => {
     setIsSuccess(false);
     setCreatedReservationId(null);
+    setSubmitError(null);
     setNote('');
   };
 
@@ -342,12 +352,19 @@ export const CustomerReservation: React.FC = () => {
             </div>
           </div>
 
+          {submitError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
+              {submitError}
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98"
+            disabled={isSubmitting}
+            className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-98 disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" />
-            <span>XÁC NHẬN GỬI YÊU CẦU ĐẶT BÀN</span>
+            <span>{isSubmitting ? 'ĐANG GỬI YÊU CẦU...' : 'XÁC NHẬN GỬI YÊU CẦU ĐẶT BÀN'}</span>
           </button>
         </form>
       )}

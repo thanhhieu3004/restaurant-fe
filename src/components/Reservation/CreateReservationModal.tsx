@@ -28,7 +28,7 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
   defaultTableId,
 }) => {
   const { restaurants, floors, tables, selectedRestaurantId } = useRestaurant();
-  const { addReservation } = useReservation();
+  const { reserveTable } = useReservation();
 
   // Form States
   const [customerName, setCustomerName] = useState('');
@@ -40,9 +40,10 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
   const [time, setTime] = useState('18:00');
   const [numberOfGuests, setNumberOfGuests] = useState<number>(2);
   const [note, setNote] = useState('');
-  const [employeeId, setEmployeeId] = useState('EMP-001');
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Filtered lists
   const availableFloors = floors.filter((f) => f.restaurantId === restaurantId);
@@ -108,32 +109,38 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
-    // Combine date & time into ISO Checkin string
-    const checkinIso = new Date(`${date}T${time}:00`).toISOString();
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
+      // Combine date & time into ISO Checkin string
+      const checkinIso = new Date(`${date}T${time}:00`).toISOString();
 
-    addReservation({
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      restaurantId,
-      floorId,
-      tableId,
-      checkin: checkinIso,
-      numberOfGuests,
-      note: note.trim(),
-      employeeId: employeeId.trim() || 'EMP-001',
-      status: 'CONFIRMED',
-    });
+      await reserveTable({
+        restaurantId,
+        floorId,
+        tableId,
+        numberOfGuests,
+        checkin: checkinIso,
+        customerPhone: customerPhone.trim(),
+        customerName: customerName.trim(),
+        note: note.trim() || undefined,
+      });
 
-    // Reset & close
-    setCustomerName('');
-    setCustomerPhone('');
-    setNote('');
-    setErrors({});
-    onClose();
+      // Reset & close
+      setCustomerName('');
+      setCustomerPhone('');
+      setNote('');
+      setErrors({});
+      onClose();
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Không thể tạo lịch đặt bàn');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -375,58 +382,47 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
 
           <hr className="border-slate-100" />
 
-          {/* Section 4: Employee & Notes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Employee ID */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Mã nhân viên phụ trách (Employee ID)
-              </label>
-              <div className="relative">
-                <BadgeCheck className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={employeeId}
-                  onChange={(e) => setEmployeeId(e.target.value)}
-                  placeholder="EMP-001"
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
-                />
-              </div>
-            </div>
-
-            {/* Note */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Ghi chú / Yêu cầu đặc biệt
-              </label>
-              <div className="relative">
-                <FileText className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <textarea
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  rows={2}
-                  placeholder="VD: Sinh nhật, ghế trẻ em, trang trí hoa tươi..."
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all resize-none"
-                />
-              </div>
+          {/* Section 4: Notes */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Ghi chú / Yêu cầu đặc biệt (Tùy chọn)
+            </label>
+            <div className="relative">
+              <FileText className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <textarea
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                rows={2}
+                placeholder="VD: Sinh nhật, ghế trẻ em, trang trí hoa tươi..."
+                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all resize-none"
+              />
             </div>
           </div>
+
+          {submitError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
 
           {/* Form Actions Footer */}
           <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50"
             >
               Hủy bỏ
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all cursor-pointer flex items-center gap-2"
+              disabled={isSubmitting}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-sm transition-all cursor-pointer flex items-center gap-2 disabled:opacity-50"
             >
               <BadgeCheck className="w-4 h-4" />
-              <span>Xác Nhận Đặt Bàn</span>
+              <span>{isSubmitting ? 'Đang xử lý...' : 'Xác Nhận Đặt Bàn'}</span>
             </button>
           </div>
         </form>

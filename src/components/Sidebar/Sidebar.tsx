@@ -3,8 +3,6 @@ import {
   UtensilsCrossed,
   ChevronsLeft,
   ChevronsRight,
-  Store,
-  ChevronDown,
   Search,
   LogOut,
   ShieldCheck,
@@ -33,28 +31,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
-  const [selectedBranch, setSelectedBranch] = useState<string>(
-    user?.restaurantName || 'Chi nhánh Hoàng Cầu'
-  );
-  const [isBranchDropdownOpen, setIsBranchDropdownOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
-
-  const branches = [
-    'Chi nhánh Hoàng Cầu',
-    'Chi nhánh Phan Chu Trinh',
-    'Chi nhánh Nguyễn Văn Cừ',
-  ];
 
   // Filter navigation items based on logged in user's role
   const roleFilteredNavigation = useMemo(() => {
     if (!user?.role) return [];
     return filterNavigationByRole(user.role);
   }, [user?.role]);
-
-  const handleSelectBranch = (branch: string) => {
-    setSelectedBranch(branch);
-    setIsBranchDropdownOpen(false);
-  };
 
   const getRoleIcon = () => {
     if (user?.role === 'ADMIN') return <ShieldCheck className="w-3.5 h-3.5 text-purple-600 inline shrink-0" />;
@@ -116,49 +99,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <X className="w-5 h-5" />
           </button>
         </div>
-
-        {/* Branch Selector Dropdown */}
-        {!isCollapsed && (
-          <div className="p-3 border-b border-[#EAE2DD] relative shrink-0">
-            <label className="text-[11px] font-semibold text-[#978A83] tracking-wider uppercase mb-1 px-1 block">
-              Cơ sở hoạt động
-            </label>
-            <button
-              type="button"
-              id="branch-selector-button"
-              onClick={() => setIsBranchDropdownOpen((prev) => !prev)}
-              className="w-full flex items-center justify-between px-3 py-2 bg-[#F6F1ED] hover:bg-[#EFE8E3] border border-[#DDD2CB] rounded-lg text-xs font-semibold text-[#4B433F] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Store className="w-4 h-4 text-[#5C534E] shrink-0" />
-                <span className="truncate">{selectedBranch}</span>
-              </div>
-              <ChevronDown className="w-3.5 h-3.5 text-[#9B8E88] shrink-0 ml-1" />
-            </button>
-
-            {isBranchDropdownOpen && (
-              <div className="absolute left-3 right-3 top-full mt-1 bg-white border border-[#DED4CD] rounded-lg shadow-lg z-20 py-1 divide-y divide-[#F1EAE5]">
-                {branches.map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    onClick={() => handleSelectBranch(b)}
-                    className={`w-full text-left px-3 py-2 text-xs transition-colors flex items-center justify-between cursor-pointer ${
-                      selectedBranch === b
-                        ? 'bg-[#EFE7E2] text-[#5C534E] font-semibold'
-                        : 'text-[#6D625C] hover:bg-[#F7F2EE]'
-                    }`}
-                  >
-                    <span className="truncate">{b}</span>
-                    {selectedBranch === b && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#5C534E]" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
 
         {/* Search Input Filter for Quick Navigation */}
         {!isCollapsed && (

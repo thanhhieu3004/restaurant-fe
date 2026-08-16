@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, User, Phone, Mail, MapPin, Tag, ShieldAlert, Award, FileText } from 'lucide-react';
+import { X, User, Phone, Mail, MapPin, Tag, ShieldAlert, Award, FileText, Loader2 } from 'lucide-react';
 import { useCustomer } from '../../context/CustomerContext';
 import type { Customer, CustomerStatus } from '../../types/customer';
 
@@ -24,6 +24,7 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
   const [note, setNote] = useState('');
   const [initialPoints, setInitialPoints] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (customerToEdit) {
@@ -49,7 +50,7 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -58,54 +59,60 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
       return;
     }
 
-    if (!phone.trim()) {
-      setErrorMsg('Vui lòng nhập số điện thoại.');
+    if (!customerToEdit && !phone.trim()) {
+      setErrorMsg('Vui lòng nhập số điện thoại khách hàng.');
       return;
     }
 
     const cleanedPhone = phone.trim();
 
-    // Check duplicate phone
-    const existing = customers.find(
-      (c) => c.phone.replace(/\s+/g, '') === cleanedPhone.replace(/\s+/g, '') && c.id !== customerToEdit?.id
-    );
-
-    if (existing) {
-      setErrorMsg(`Số điện thoại "${cleanedPhone}" đã thuộc về khách hàng "${existing.fullName}".`);
-      return;
+    // Check duplicate phone locally if customer list is present
+    if (!customerToEdit && cleanedPhone) {
+      const existing = customers.find(
+        (c) => c.phone.replace(/\s+/g, '') === cleanedPhone.replace(/\s+/g, '')
+      );
+      if (existing) {
+        setErrorMsg(`Số điện thoại "${cleanedPhone}" đã thuộc về khách hàng "${existing.fullName}".`);
+        return;
+      }
     }
 
-    if (customerToEdit) {
-      updateCustomer(customerToEdit.id, {
-        fullName: fullName.trim(),
-        phone: cleanedPhone,
-        status,
-        email: email.trim(),
-        address: address.trim(),
-        note: note.trim(),
-      });
-    } else {
-      addCustomer(
-        {
+    setIsSubmitting(true);
+    try {
+      if (customerToEdit) {
+        // Backend CustomerUpdateRequest accepts { fullName }
+        await updateCustomer(customerToEdit.id, {
           fullName: fullName.trim(),
-          phone: cleanedPhone,
+          phone: cleanedPhone || customerToEdit.phone,
           status,
           email: email.trim(),
           address: address.trim(),
           note: note.trim(),
-        },
-        initialPoints
-      );
-    }
+        });
+      } else {
+        // Backend CustomerCreateRequest accepts { fullName, phone }
+        await addCustomer(
+          {
+            fullName: fullName.trim(),
+            phone: cleanedPhone,
+          },
+          initialPoints
+        );
+      }
 
-    onClose();
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Có lỗi xảy ra khi xử lý yêu cầu khách hàng.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div
         className="fixed inset-0"
-        onClick={onClose}
+        onClick={isSubmitting ? undefined : onClose}
       />
 
       <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-10 flex flex-col max-h-[90vh]">
@@ -119,16 +126,17 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
               <h3 className="text-base font-bold text-slate-900">
                 {customerToEdit ? 'Chỉnh Sửa Thông Tin Khách Hàng' : 'Thêm Khách Hàng Mới'}
               </h3>
-              <p className="text-xs text-slate-500">
-                Quản lý CustomerEntity & thông tin loyalty tích điểm
+              <p className="text-xs text-slate-500 font-mono">
+                {customerToEdit ? `PUT /customer/api/customer/${customerToEdit.id}` : 'POST /customer/api/customer'}
               </p>
             </div>
           </div>
 
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
@@ -148,14 +156,15 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
                 <User className="w-3.5 h-3.5 text-blue-600" />
-                <span>Họ và tên <span className="text-rose-500">*</span></span>
+                <span>Họ và tên (fullName) <span className="text-rose-500">*</span></span>
               </label>
               <input
                 type="text"
                 placeholder="VD: Nguyễn Văn A"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all font-medium"
+                disabled={isSubmitting}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all font-medium disabled:opacity-60"
                 required
               />
             </div>
@@ -163,16 +172,20 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
                 <Phone className="w-3.5 h-3.5 text-blue-600" />
-                <span>Số điện thoại <span className="text-rose-500">*</span></span>
+                <span>Số điện thoại (phone) {!customerToEdit && <span className="text-rose-500">*</span>}</span>
               </label>
               <input
                 type="text"
                 placeholder="VD: 0988123456"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all font-mono"
-                required
+                disabled={isSubmitting || !!customerToEdit}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all font-mono disabled:opacity-60"
+                required={!customerToEdit}
               />
+              {customerToEdit && (
+                <p className="text-[10px] text-slate-400 mt-1">SĐT là duy nhất trên hệ thống</p>
+              )}
             </div>
           </div>
 
@@ -181,15 +194,15 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
                 <Tag className="w-3.5 h-3.5 text-blue-600" />
-                <span>Trạng thái tài khoản</span>
+                <span>Trạng thái tài khoản (status)</span>
               </label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as CustomerStatus)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 cursor-pointer disabled:opacity-60"
               >
                 <option value="ACTIVE">ACTIVE (Hoạt động)</option>
-                <option value="VIP">VIP (Thành viên cao cấp)</option>
                 <option value="INACTIVE">INACTIVE (Tạm ngưng)</option>
                 <option value="BLOCKED">BLOCKED (Bị khóa)</option>
               </select>
@@ -199,7 +212,7 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1">
                   <Award className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Điểm thưởng khởi tạo</span>
+                  <span>Điểm thưởng khởi tạo (Loyalty)</span>
                 </label>
                 <input
                   type="number"
@@ -208,7 +221,8 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
                   placeholder="0"
                   value={initialPoints}
                   onChange={(e) => setInitialPoints(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono font-bold"
+                  disabled={isSubmitting}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono font-bold disabled:opacity-60"
                 />
               </div>
             )}
@@ -225,7 +239,8 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
               placeholder="VD: example@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
+              disabled={isSubmitting}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all disabled:opacity-60"
             />
           </div>
 
@@ -240,7 +255,8 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
               placeholder="VD: Số 123 Phố Huế, Hai Bà Trưng, Hà Nội"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
+              disabled={isSubmitting}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all disabled:opacity-60"
             />
           </div>
 
@@ -255,7 +271,8 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
               placeholder="VD: Hay đặt tiệc sinh nhật, dị ứng hải sản, thích bàn cửa sổ..."
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all"
+              disabled={isSubmitting}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:bg-white transition-all disabled:opacity-60"
             />
           </div>
 
@@ -264,15 +281,18 @@ export const CreateCustomerModal: React.FC<CreateCustomerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
             >
               Hủy bỏ
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all shadow-sm shadow-blue-500/20 cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all shadow-sm shadow-blue-500/20 cursor-pointer flex items-center gap-2 disabled:opacity-50"
             >
-              {customerToEdit ? 'Lưu Thay Đổi' : 'Tạo Khách Hàng'}
+              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{customerToEdit ? 'Lưu Thay Đổi (Cập Nhật)' : 'Tạo Khách Hàng'}</span>
             </button>
           </div>
         </form>

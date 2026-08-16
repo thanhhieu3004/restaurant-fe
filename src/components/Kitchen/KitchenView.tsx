@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ChefHat,
   Clock,
@@ -15,6 +15,7 @@ import {
   CheckCheck,
   Flame,
   Check,
+  RefreshCw,
 } from 'lucide-react';
 import { useOrder } from '../../context/OrderContext';
 import { useRestaurant } from '../../context/RestaurantContext';
@@ -30,9 +31,25 @@ export const KitchenView: React.FC = () => {
     updateFoodOrderDetailStatus,
     updateFoodOrderStatus,
     getFoodOrderWithDetails,
+    refreshFoodOrdersByRestaurant,
   } = useOrder();
 
   const { restaurants, selectedRestaurantId, setSelectedRestaurantId, floors } = useRestaurant();
+
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (selectedRestaurantId) {
+      refreshFoodOrdersByRestaurant(selectedRestaurantId);
+    }
+  }, [selectedRestaurantId, refreshFoodOrdersByRestaurant]);
+
+  const handleRefresh = async () => {
+    if (!selectedRestaurantId) return;
+    setIsRefreshing(true);
+    await refreshFoodOrdersByRestaurant(selectedRestaurantId);
+    setIsRefreshing(false);
+  };
 
   // View States
   const [activeTab, setActiveTab] = useState<'TICKETS' | 'BATCH' | 'HISTORY'>('TICKETS');
@@ -208,6 +225,18 @@ export const KitchenView: React.FC = () => {
               ))}
             </select>
           </div>
+
+          {/* Refresh / Sync Button */}
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            className="p-2.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+            title="Tải lại danh sách đơn bếp từ máy chủ"
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Đồng bộ</span>
+          </button>
 
           {/* Sound Alarm Toggle */}
           <button

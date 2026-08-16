@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { QrCode, X, Copy, Check, Download, Printer, Sparkles } from 'lucide-react';
-import type { Table, Restaurant, Floor } from '../../types/restaurant';
+import React, { useState, useEffect } from 'react';
+import { QrCode, X, Copy, Check, Download, Printer, RefreshCw, AlertCircle, Sparkles } from 'lucide-react';
+import type { TableEntity, Restaurant, Floor } from '../../types/restaurant';
+import { getTableQrImageBlobApi } from '../../services/tableApi';
 
 interface QrCodeModalProps {
-  table: Table;
+  table: TableEntity;
   restaurant?: Restaurant;
   floor?: Floor;
   isOpen: boolean;
@@ -18,14 +19,48 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [qrImageUrl, setQrImageUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let isCancelled = false;
+
+    if (isOpen && table?.id) {
+      setIsLoading(true);
+      setError(null);
+      setQrImageUrl(null);
+
+      getTableQrImageBlobApi(table.id)
+        .then((blob) => {
+          if (!isCancelled) {
+            objectUrl = URL.createObjectURL(blob);
+            setQrImageUrl(objectUrl);
+            setIsLoading(false);
+          }
+        })
+        .catch((err: any) => {
+          if (!isCancelled) {
+            console.error(`Lỗi khi tải ảnh QR cho bàn #${table.id}:`, err);
+            setError(err?.message || 'Không thể tải ảnh mã QR từ máy chủ.');
+            setIsLoading(false);
+          }
+        });
+    }
+
+    return () => {
+      isCancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [isOpen, table?.id]);
 
   if (!isOpen) return null;
 
-  const qrCodeValue = table.qrCode.startsWith('table-')
-    ? table.qrCode
-    : `table-${table.restaurantId}-${table.floorId % 100 || 1}-${table.id % 10 || 1}`;
-
-  const orderUrl = `${window.location.origin}/customer/table/${qrCodeValue}`;
+  const qrCodeValue = table.qrCode || `table-${table.floorId}-${table.tableNumber}`;
+  const orderUrl = `${window.location.origin}/customer/table/${encodeURIComponent(qrCodeValue)}`;
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(orderUrl);
@@ -34,15 +69,10 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
   };
 
   const handleDownloadQR = () => {
-    const svgElement = document.getElementById(`qr-svg-${table.id}`);
-    if (!svgElement) return;
-
-    const svgData = new XMLSerializer().serializeToString(svgElement);
-    const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    if (!qrImageUrl) return;
     const link = document.createElement('a');
-    link.href = url;
-    link.download = `QR_Code_Ban_${table.tableNumber}.svg`;
+    link.href = qrImageUrl;
+    link.download = `QR_Code_Ban_${table.tableNumber || table.id}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -50,6 +80,22 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleRetry = () => {
+    if (!table?.id) return;
+    setIsLoading(true);
+    setError(null);
+    getTableQrImageBlobApi(table.id)
+      .then((blob) => {
+        const objectUrl = URL.createObjectURL(blob);
+        setQrImageUrl(objectUrl);
+        setIsLoading(false);
+      })
+      .catch((err: any) => {
+        setError(err?.message || 'Không thể tải ảnh mã QR.');
+        setIsLoading(false);
+      });
   };
 
   return (
@@ -62,8 +108,8 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
               <QrCode className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-bold text-base leading-tight">Mã QR Gọi Món</h3>
-              <p className="text-xs text-slate-400">Dành cho khách hàng quét bàn</p>
+              <h3 className="font-bold text-base leading-tight">Mã QR Gọi Món Bàn</h3>
+              <p className="text-xs text-slate-400">Dữ liệu mã QR trực tiếp từ Backend Service</p>
             </div>
           </div>
           <button
@@ -88,55 +134,45 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
 
             <div>
               <h4 className="text-xl font-extrabold text-slate-900 tracking-tight">
-                {restaurant?.name || 'RestaurantOS'}
+                {restaurant?.name || 'Restaurant OS'}
               </h4>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {floor?.name || `Tầng ID #${table.floorId}`}
+                {floor?.name || `Tầng ${floor?.index || ''} (ID #${table.floorId})`}
               </p>
             </div>
 
-            {/* Simulated Clean QR Code Pattern */}
-            <div className="w-44 h-44 mx-auto p-3 bg-white border border-slate-200 rounded-xl shadow-inner flex flex-col items-center justify-center relative group">
-              <svg
-                id={`qr-svg-${table.id}`}
-                viewBox="0 0 100 100"
-                className="w-full h-full text-slate-900"
-                fill="currentColor"
-              >
-                {/* Simulated QR Modules */}
-                <rect x="5" y="5" width="25" height="25" fill="black" />
-                <rect x="10" y="10" width="15" height="15" fill="white" />
-                <rect x="13" y="13" width="9" height="9" fill="black" />
-
-                <rect x="70" y="5" width="25" height="25" fill="black" />
-                <rect x="75" y="10" width="15" height="15" fill="white" />
-                <rect x="78" y="13" width="9" height="9" fill="black" />
-
-                <rect x="5" y="70" width="25" height="25" fill="black" />
-                <rect x="10" y="75" width="15" height="15" fill="white" />
-                <rect x="13" y="78" width="9" height="9" fill="black" />
-
-                <rect x="35" y="10" width="10" height="10" fill="black" />
-                <rect x="50" y="10" width="15" height="5" fill="black" />
-                <rect x="35" y="25" width="25" height="5" fill="black" />
-
-                <rect x="10" y="35" width="10" height="15" fill="black" />
-                <rect x="25" y="35" width="10" height="25" fill="black" />
-
-                <rect x="40" y="40" width="20" height="20" fill="black" />
-                <rect x="65" y="40" width="10" height="10" fill="black" />
-                <rect x="80" y="35" width="15" height="20" fill="black" />
-
-                <rect x="35" y="65" width="15" height="15" fill="black" />
-                <rect x="55" y="65" width="15" height="10" fill="black" />
-                <rect x="75" y="70" width="20" height="20" fill="black" />
-                <rect x="35" y="85" width="30" height="10" fill="black" />
-              </svg>
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-black text-xs shadow-md border-2 border-white">
-                  POS
+            {/* Real Backend QR Code Image */}
+            <div className="w-48 h-48 mx-auto p-2 bg-white border border-slate-200 rounded-xl shadow-inner flex flex-col items-center justify-center relative group">
+              {isLoading ? (
+                <div className="flex flex-col items-center justify-center gap-2 text-slate-500">
+                  <RefreshCw className="w-8 h-8 animate-spin text-blue-600" />
+                  <span className="text-xs font-medium">Đang tải ảnh QR...</span>
                 </div>
-              </div>
+              ) : error ? (
+                <div className="flex flex-col items-center justify-center gap-2 p-2 text-red-600 text-center">
+                  <AlertCircle className="w-8 h-8" />
+                  <span className="text-xs font-medium leading-tight">{error}</span>
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="mt-1 px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-semibold cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              ) : qrImageUrl ? (
+                <img
+                  src={qrImageUrl}
+                  alt={`Mã QR Bàn ${table.tableNumber}`}
+                  className="w-full h-full object-contain rounded-lg"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-slate-400 text-xs">
+                  <QrCode className="w-8 h-8 opacity-40 mb-1" />
+                  <span>Không có ảnh QR</span>
+                </div>
+              )}
             </div>
 
             <div className="pt-2 border-t border-slate-100">
@@ -178,11 +214,12 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
           <button
             type="button"
+            disabled={!qrImageUrl || isLoading}
             onClick={handleDownloadQR}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-xs transition-colors cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 font-semibold text-xs transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4 text-slate-500" />
-            <span>Tải file SVG</span>
+            <span>Tải file PNG</span>
           </button>
 
           <button
@@ -198,3 +235,4 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
     </div>
   );
 };
+

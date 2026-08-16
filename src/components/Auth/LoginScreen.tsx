@@ -6,13 +6,13 @@ import {
   Eye,
   EyeOff,
   AlertCircle,
-  ShieldCheck,
-  ChefHat,
-  Utensils,
   ArrowRight,
   Loader2,
   Building2,
   Sparkles,
+  ShieldCheck,
+  Utensils,
+  ChefHat,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -229,52 +229,6 @@ export const LoginScreen: React.FC = () => {
                 )}
               </button>
             </form>
-
-            {/* Quick Demo Credentials */}
-            <div className="mt-6 pt-5 border-t border-slate-100">
-              <p className="text-xs font-semibold text-slate-700 mb-2.5 flex items-center justify-between">
-                <span>Tài khoản thử nghiệm nhanh:</span>
-                <span className="text-[10px] text-blue-600 font-normal">Click để đăng nhập</span>
-              </p>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearError();
-                    setUsername('admin');
-                    setPassword('admin123');
-                    login('admin', 'admin123');
-                  }}
-                  className="px-2.5 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-700 font-bold text-[11px] transition-all text-center cursor-pointer"
-                >
-                  👑 Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearError();
-                    setUsername('waiter');
-                    setPassword('waiter123');
-                    login('waiter', 'waiter123');
-                  }}
-                  className="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-bold text-[11px] transition-all text-center cursor-pointer"
-                >
-                  🍽️ Waiter
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearError();
-                    setUsername('kitchen');
-                    setPassword('kitchen123');
-                    login('kitchen', 'kitchen123');
-                  }}
-                  className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 font-bold text-[11px] transition-all text-center cursor-pointer"
-                >
-                  👨‍🍳 Kitchen
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Footer Notice */}

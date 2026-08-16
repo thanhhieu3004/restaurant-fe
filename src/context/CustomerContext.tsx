@@ -1,43 +1,52 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import type { Customer, LoyaltyPoint, LoyaltyTransaction } from '../types/customer';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import type {
+  Customer,
+  CustomerEntity,
+  CustomerCreateRequest,
+  CustomerUpdateRequest,
+  LoyaltyPoint,
+  LoyaltyTransaction,
+} from '../types/customer';
 import {
-  initialCustomers,
-  initialLoyaltyPoints,
-  initialLoyaltyTransactions,
-} from '../mock/initialCustomerData';
+  getAllCustomersApi,
+  getCustomerByIdApi,
+  createCustomerApi,
+  updateCustomerApi,
+  deleteCustomerApi,
+  blockCustomerApi,
+  unblockCustomerApi,
+} from '../services/customerApi';
 
 interface CustomerContextType {
   customers: Customer[];
+  isLoading: boolean;
+  error: string | null;
   loyaltyPoints: LoyaltyPoint[];
   transactions: LoyaltyTransaction[];
-  addCustomer: (data: Omit<Customer, 'id'>, initialPoints?: number) => Customer;
-  updateCustomer: (id: number, data: Partial<Customer>) => void;
-  deleteCustomer: (id: number) => void;
+  fetchCustomers: () => Promise<void>;
+  getCustomerById: (id: number) => Promise<Customer | null>;
+  addCustomer: (data: CustomerCreateRequest, initialPoints?: number) => Promise<Customer>;
+  updateCustomer: (id: number, data: CustomerUpdateRequest & Partial<Customer>) => Promise<Customer>;
+  deleteCustomer: (id: number) => Promise<void>;
+  blockCustomer: (id: number) => Promise<Customer>;
+  unblockCustomer: (id: number) => Promise<Customer>;
   adjustLoyaltyPoints: (customerId: number, pointsDelta: number, reason: string) => void;
   getLoyaltyPoints: (customerId: number) => number;
   getTransactions: (customerId: number) => LoyaltyTransaction[];
-  resetToDefaultData: () => void;
+  refreshCustomers: () => Promise<void>;
 }
 
-const CUSTOMERS_STORAGE_KEY = 'restaurant_customers_data_v1';
 const LOYALTY_POINTS_STORAGE_KEY = 'restaurant_loyalty_points_v1';
 const TRANSACTIONS_STORAGE_KEY = 'restaurant_loyalty_transactions_v1';
 
 const CustomerContext = createContext<CustomerContextType | undefined>(undefined);
 
 export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [customers, setCustomers] = useState<Customer[]>(() => {
-    const saved = localStorage.getItem(CUSTOMERS_STORAGE_KEY);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error('Failed to parse saved customers', e);
-      }
-    }
-    return initialCustomers;
-  });
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
+  // Preserve local UI storage for Loyalty points and transactions (feature missing in backend API)
   const [loyaltyPoints, setLoyaltyPoints] = useState<LoyaltyPoint[]>(() => {
     const saved = localStorage.getItem(LOYALTY_POINTS_STORAGE_KEY);
     if (saved) {
@@ -47,7 +56,7 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         console.error('Failed to parse saved loyalty points', e);
       }
     }
-    return initialLoyaltyPoints;
+    return [];
   });
 
   const [transactions, setTransactions] = useState<LoyaltyTransaction[]>(() => {
@@ -59,14 +68,10 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         console.error('Failed to parse saved loyalty transactions', e);
       }
     }
-    return initialLoyaltyTransactions;
+    return [];
   });
 
-  // Save to LocalStorage
-  useEffect(() => {
-    localStorage.setItem(CUSTOMERS_STORAGE_KEY, JSON.stringify(customers));
-  }, [customers]);
-
+  // Save loyalty UI data to LocalStorage
   useEffect(() => {
     localStorage.setItem(LOYALTY_POINTS_STORAGE_KEY, JSON.stringify(loyaltyPoints));
   }, [loyaltyPoints]);
@@ -75,63 +80,246 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     localStorage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(transactions));
   }, [transactions]);
 
-  // Add new customer
-  const addCustomer = (data: Omit<Customer, 'id'>, initialPoints = 0): Customer => {
-    const newId = customers.length > 0 ? Math.max(...customers.map((c) => c.id)) + 1 : 1;
-    const nowIso = new Date().toISOString();
-
-    const newCustomer: Customer = {
-      ...data,
-      id: newId,
-      status: data.status || 'ACTIVE',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-
-    setCustomers((prev) => [newCustomer, ...prev]);
-
-    // Create LoyaltyPoint record
-    const pointId = loyaltyPoints.length > 0 ? Math.max(...loyaltyPoints.map((p) => p.id)) + 1 : 101;
-    const newLoyaltyPoint: LoyaltyPoint = {
-      id: pointId,
-      customerId: newId,
-      point: Math.max(0, initialPoints),
-      updatedAt: nowIso,
-    };
-
-    setLoyaltyPoints((prev) => [...prev, newLoyaltyPoint]);
-
-    if (initialPoints > 0) {
-      const txId = transactions.length > 0 ? Math.max(...transactions.map((t) => t.id)) + 1 : 1001;
-      const newTx: LoyaltyTransaction = {
-        id: txId,
-        customerId: newId,
-        pointsDelta: initialPoints,
-        reason: 'Điểm thưởng khởi tạo tài khoản khách hàng mới',
-        createdAt: nowIso,
-      };
-      setTransactions((prev) => [newTx, ...prev]);
+  /**
+   * Fetch all customers from real Backend API Gateway
+   * GET /customer/api/customer
+   */
+  const fetchCustomers = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await getAllCustomersApi();
+      if (Array.isArray(res.body)) {
+        const mapped: Customer[] = res.body.map((item: CustomerEntity) => ({
+          id: Number(item.id),
+          fullName: item.fullName || '',
+          phone: item.phone || '',
+          status: item.status || 'ACTIVE',
+        }));
+        setCustomers(mapped);
+      } else {
+        setCustomers([]);
+      }
+    } catch (err: any) {
+      const message = err?.message || 'Không thể tải danh sách khách hàng từ máy chủ';
+      console.warn('[CustomerContext] Fetch error:', message);
+      setError(message);
+      setCustomers([]);
+    } finally {
+      setIsLoading(false);
     }
+  }, []);
 
-    return newCustomer;
+  // Fetch on mount
+  useEffect(() => {
+    fetchCustomers();
+  }, [fetchCustomers]);
+
+  /**
+   * Get single customer by ID from real Backend API
+   * GET /customer/api/customer/{id}
+   */
+  const getCustomerById = async (id: number): Promise<Customer | null> => {
+    try {
+      const res = await getCustomerByIdApi(id);
+      if (res.body) {
+        const item = res.body;
+        const cust: Customer = {
+          id: Number(item.id),
+          fullName: item.fullName || '',
+          phone: item.phone || '',
+          status: item.status || 'ACTIVE',
+        };
+        // Update local list if present
+        setCustomers((prev) => {
+          const idx = prev.findIndex((c) => c.id === id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = { ...next[idx], ...cust };
+            return next;
+          }
+          return [...prev, cust];
+        });
+        return cust;
+      }
+      return null;
+    } catch (err: any) {
+      console.error(`[CustomerContext] getCustomerById error #${id}:`, err?.message);
+      throw err;
+    }
   };
 
-  // Update existing customer
-  const updateCustomer = (id: number, data: Partial<Customer>) => {
-    const nowIso = new Date().toISOString();
-    setCustomers((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...data, updatedAt: nowIso } : c))
-    );
+  /**
+   * Create customer via real API
+   * POST /customer/api/customer
+   */
+  const addCustomer = async (
+    data: CustomerCreateRequest,
+    initialPoints = 0
+  ): Promise<Customer> => {
+    try {
+      const res = await createCustomerApi({
+        fullName: data.fullName.trim(),
+        phone: data.phone.trim(),
+      });
+
+      if (!res.body) {
+        throw new Error(res.message || 'Phản hồi từ máy chủ không có thông tin khách hàng');
+      }
+
+      const entity = res.body;
+      const newCustomer: Customer = {
+        id: Number(entity.id),
+        fullName: entity.fullName || data.fullName,
+        phone: entity.phone || data.phone,
+        status: entity.status || 'ACTIVE',
+      };
+
+      setCustomers((prev) => [newCustomer, ...prev.filter((c) => c.id !== newCustomer.id)]);
+
+      // Initialize loyalty points for UI tracking
+      if (initialPoints > 0) {
+        const nowIso = new Date().toISOString();
+        const pointId = loyaltyPoints.length > 0 ? Math.max(...loyaltyPoints.map((p) => p.id)) + 1 : 101;
+        setLoyaltyPoints((prev) => [
+          ...prev,
+          {
+            id: pointId,
+            customerId: newCustomer.id,
+            point: initialPoints,
+            updatedAt: nowIso,
+          },
+        ]);
+
+        const txId = transactions.length > 0 ? Math.max(...transactions.map((t) => t.id)) + 1 : 1001;
+        setTransactions((prev) => [
+          ...prev,
+          {
+            id: txId,
+            customerId: newCustomer.id,
+            pointsDelta: initialPoints,
+            reason: 'Khởi tạo điểm thưởng cho thành viên mới',
+            createdAt: nowIso,
+          },
+        ]);
+      }
+
+      return newCustomer;
+    } catch (err: any) {
+      console.error('[CustomerContext] createCustomer error:', err?.message);
+      throw err;
+    }
   };
 
-  // Delete customer
-  const deleteCustomer = (id: number) => {
-    setCustomers((prev) => prev.filter((c) => c.id !== id));
-    setLoyaltyPoints((prev) => prev.filter((lp) => lp.customerId !== id));
-    setTransactions((prev) => prev.filter((t) => t.customerId !== id));
+  /**
+   * Update customer via real API
+   * PUT /customer/api/customer/{id}
+   */
+  const updateCustomer = async (
+    id: number,
+    data: CustomerUpdateRequest & Partial<Customer>
+  ): Promise<Customer> => {
+    try {
+      const res = await updateCustomerApi(id, {
+        fullName: data.fullName.trim(),
+      });
+
+      if (!res.body) {
+        throw new Error(res.message || 'Cập nhật khách hàng không thành công');
+      }
+
+      const entity = res.body;
+      const updated: Customer = {
+        id: Number(entity.id || id),
+        fullName: entity.fullName || data.fullName,
+        phone: entity.phone || data.phone || '',
+        status: entity.status || data.status || 'ACTIVE',
+        email: data.email,
+        address: data.address,
+        note: data.note,
+      };
+
+      setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)));
+      return updated;
+    } catch (err: any) {
+      console.error(`[CustomerContext] updateCustomer error #${id}:`, err?.message);
+      throw err;
+    }
   };
 
-  // Adjust points
+  /**
+   * Delete customer via real API
+   * DELETE /customer/api/customer/{id}
+   */
+  const deleteCustomer = async (id: number): Promise<void> => {
+    try {
+      await deleteCustomerApi(id);
+      setCustomers((prev) => prev.filter((c) => c.id !== id));
+      setLoyaltyPoints((prev) => prev.filter((lp) => lp.customerId !== id));
+      setTransactions((prev) => prev.filter((t) => t.customerId !== id));
+    } catch (err: any) {
+      console.error(`[CustomerContext] deleteCustomer error #${id}:`, err?.message);
+      throw err;
+    }
+  };
+
+  /**
+   * Block customer via real API
+   * POST /customer/api/customer/block
+   */
+  const blockCustomer = async (id: number): Promise<Customer> => {
+    try {
+      const res = await blockCustomerApi(id);
+      const entity = res.body;
+      const updatedStatus = entity?.status || 'BLOCKED';
+
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: updatedStatus } : c))
+      );
+
+      const found = customers.find((c) => c.id === id);
+      return {
+        id,
+        fullName: entity?.fullName || found?.fullName || '',
+        phone: entity?.phone || found?.phone || '',
+        status: updatedStatus,
+      };
+    } catch (err: any) {
+      console.error(`[CustomerContext] blockCustomer error #${id}:`, err?.message);
+      throw err;
+    }
+  };
+
+  /**
+   * Unblock customer via real API
+   * POST /customer/api/customer/unblock
+   */
+  const unblockCustomer = async (id: number): Promise<Customer> => {
+    try {
+      const res = await unblockCustomerApi(id);
+      const entity = res.body;
+      const updatedStatus = entity?.status || 'ACTIVE';
+
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status: updatedStatus } : c))
+      );
+
+      const found = customers.find((c) => c.id === id);
+      return {
+        id,
+        fullName: entity?.fullName || found?.fullName || '',
+        phone: entity?.phone || found?.phone || '',
+        status: updatedStatus,
+      };
+    } catch (err: any) {
+      console.error(`[CustomerContext] unblockCustomer error #${id}:`, err?.message);
+      throw err;
+    }
+  };
+
+  /**
+   * Adjust points (UI loyalty points preservation)
+   */
   const adjustLoyaltyPoints = (customerId: number, pointsDelta: number, reason: string) => {
     const nowIso = new Date().toISOString();
 
@@ -156,7 +344,6 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     });
 
-    // Add transaction record
     const txId = transactions.length > 0 ? Math.max(...transactions.map((t) => t.id)) + 1 : 1001;
     const newTx: LoyaltyTransaction = {
       id: txId,
@@ -169,41 +356,40 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setTransactions((prev) => [newTx, ...prev]);
   };
 
-  // Get current loyalty points of a customer
   const getLoyaltyPoints = (customerId: number): number => {
     const record = loyaltyPoints.find((lp) => lp.customerId === customerId);
     return record ? record.point : 0;
   };
 
-  // Get transaction history of a customer
   const getTransactions = (customerId: number): LoyaltyTransaction[] => {
     return transactions
       .filter((t) => t.customerId === customerId)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   };
 
-  const resetToDefaultData = () => {
-    setCustomers(initialCustomers);
-    setLoyaltyPoints(initialLoyaltyPoints);
-    setTransactions(initialLoyaltyTransactions);
-    localStorage.removeItem(CUSTOMERS_STORAGE_KEY);
-    localStorage.removeItem(LOYALTY_POINTS_STORAGE_KEY);
-    localStorage.removeItem(TRANSACTIONS_STORAGE_KEY);
+  const refreshCustomers = async () => {
+    await fetchCustomers();
   };
 
   return (
     <CustomerContext.Provider
       value={{
         customers,
+        isLoading,
+        error,
         loyaltyPoints,
         transactions,
+        fetchCustomers,
+        getCustomerById,
         addCustomer,
         updateCustomer,
         deleteCustomer,
+        blockCustomer,
+        unblockCustomer,
         adjustLoyaltyPoints,
         getLoyaltyPoints,
         getTransactions,
-        resetToDefaultData,
+        refreshCustomers,
       }}
     >
       {children}

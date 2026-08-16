@@ -68,23 +68,27 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
     setIsEditing(true);
   };
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     const selectedRestaurant = restaurants.find((r) => r.id === Number(editRestaurantId));
     const restaurantName = selectedRestaurant
       ? `${selectedRestaurant.name} - ${selectedRestaurant.address}`
       : staff.restaurantName;
 
-    updateStaff(staff.id, {
-      firstName: editFirstName.trim(),
-      lastName: editLastName.trim(),
-      phone: editPhone.trim(),
-      email: editEmail.trim(),
-      restaurantId: Number(editRestaurantId),
-      restaurantName,
-      shift: editShift,
-      notes: editNotes.trim(),
-    });
-    setIsEditing(false);
+    try {
+      await updateStaff(staff.id, {
+        firstName: editFirstName.trim(),
+        lastName: editLastName.trim(),
+        phone: editPhone.trim(),
+        email: editEmail.trim(),
+        restaurantId: Number(editRestaurantId),
+        restaurantName,
+        shift: editShift,
+        notes: editNotes.trim(),
+      });
+      setIsEditing(false);
+    } catch (err: any) {
+      alert(err?.message || 'Cập nhật thông tin thất bại');
+    }
   };
 
   // Simulated Keycloak JWT Token Payload
@@ -248,7 +252,13 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
                       key={r}
                       type="button"
                       disabled={staff.role === r}
-                      onClick={() => updateStaffRole(staff.id, r)}
+                      onClick={async () => {
+                        try {
+                          await updateStaffRole(staff.id, r);
+                        } catch (err: any) {
+                          alert(err?.message || 'Chuyển role thất bại');
+                        }
+                      }}
                       className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                         staff.role === r
                           ? 'bg-slate-900 text-white cursor-default'
@@ -263,7 +273,13 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => toggleStaffStatus(staff.id)}
+                    onClick={async () => {
+                      try {
+                        await toggleStaffStatus(staff.id);
+                      } catch (err: any) {
+                        alert(err?.message || 'Đổi trạng thái tài khoản thất bại');
+                      }
+                    }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
                       staff.enabled
                         ? 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
@@ -529,10 +545,14 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (confirm(`Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản Keycloak của ${staff.fullName}?`)) {
-                deleteStaff(staff.id);
-                onClose();
+                try {
+                  await deleteStaff(staff.id);
+                  onClose();
+                } catch (err: any) {
+                  alert(err?.message || 'Xóa tài khoản thất bại');
+                }
               }
             }}
             className="px-3.5 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"

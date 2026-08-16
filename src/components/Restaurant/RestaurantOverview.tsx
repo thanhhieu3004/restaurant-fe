@@ -31,7 +31,6 @@ export const RestaurantOverview: React.FC<OverviewProps> = ({ onNavigateTab }) =
     setSelectedRestaurantId,
     getFloorsByRestaurant,
     getTablesByRestaurant,
-    updateTableStatus,
   } = useRestaurant();
 
   const currentRestaurant =
@@ -439,24 +438,16 @@ export const RestaurantOverview: React.FC<OverviewProps> = ({ onNavigateTab }) =
                       <span>{tbl.maxPerson} chỗ ngồi</span>
                     </div>
 
-                    {/* Quick Quick Change Status Dropdown on Hover / Click */}
+                    {/* Footer / QR Button */}
                     <div className="pt-2">
-                      <label className="text-[10px] text-slate-400 font-semibold block mb-0.5">
-                        Đổi nhanh:
-                      </label>
-                      <select
-                        value={tbl.status}
-                        onChange={(e) =>
-                          updateTableStatus(tbl.id, e.target.value as TableStatus)
-                        }
-                        className="w-full text-[10px] font-bold py-1 px-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 cursor-pointer focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      <button
+                        type="button"
+                        onClick={() => setSelectedQrTableId(tbl.id)}
+                        className="w-full text-[11px] font-semibold py-1.5 px-2 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <option value="EMPTY">🟢 Bàn Trống</option>
-                        <option value="OCCUPIED">🔴 Có Khách</option>
-                        <option value="RESERVED">🟡 Đặt Trước</option>
-                        <option value="DIRTY">🟣 Cần Dọn</option>
-                        <option value="MAINTENANCE">⚪ Bảo Trì</option>
-                      </select>
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>Mã QR bàn</span>
+                      </button>
                     </div>
                   </div>
                 );

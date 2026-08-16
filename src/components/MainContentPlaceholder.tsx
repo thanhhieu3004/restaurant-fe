@@ -7,6 +7,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { NavigationTab } from '../types/navigation';
+import { useAuth } from '../context/AuthContext';
+import { canAccessTab } from '../utils/rbac';
+import { AccessDeniedView } from './Auth/AccessDeniedView';
 import { RestaurantOverview } from './Restaurant/RestaurantOverview';
 import { RestaurantList } from './Restaurant/RestaurantList';
 import { FloorList } from './Restaurant/FloorList';
@@ -23,12 +26,27 @@ import { StaffList } from './Staff/StaffList';
 interface MainContentProps {
   activeTab: NavigationTab;
   onNavigateTab: (tab: NavigationTab) => void;
+  onOpenInspector?: () => void;
 }
 
 export const MainContentPlaceholder: React.FC<MainContentProps> = ({
   activeTab,
   onNavigateTab,
+  onOpenInspector,
 }) => {
+  const { user } = useAuth();
+
+  // Role-based Access Control Guard for Frontend Route
+  if (!canAccessTab(activeTab, user?.role)) {
+    return (
+      <AccessDeniedView
+        attemptedTab={activeTab}
+        onNavigateTab={onNavigateTab}
+        onOpenInspector={onOpenInspector}
+      />
+    );
+  }
+
   if (activeTab === 'overview') {
     return <RestaurantOverview onNavigateTab={onNavigateTab} />;
   }

@@ -11,6 +11,7 @@ import {
   ChefHat,
   Utensils,
   LogOut,
+  KeyRound,
 } from 'lucide-react';
 
 import type { NavigationTab } from '../../types/navigation';
@@ -20,6 +21,7 @@ interface HeaderProps {
   activeTab: NavigationTab;
   onOpenMobileMenu: () => void;
   onSwitchToCustomer?: () => void;
+  onOpenInspector?: () => void;
 }
 
 const tabTitles: Record<NavigationTab, { title: string; category: string }> = {
@@ -42,6 +44,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onOpenMobileMenu,
   onSwitchToCustomer,
+  onOpenInspector,
 }) => {
   const { user, logout } = useAuth();
 
@@ -93,9 +96,22 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Right: Quick Indicators & Profile Actions */}
-      <div className="flex items-center gap-3 sm:gap-4">
+      <div className="flex items-center gap-2 sm:gap-3">
+        {/* Token Payload Inspector Button */}
+        {onOpenInspector && (
+          <button
+            type="button"
+            onClick={onOpenInspector}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F0EAE5] hover:bg-[#E8E0D9] text-[#5C534E] border border-[#DDD3CC] text-xs font-semibold transition-all cursor-pointer shadow-2xs"
+            title="Xem Payload access_token & phân quyền Role"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-[#5C534E]" />
+            <span className="hidden md:inline">Payload & Role</span>
+          </button>
+        )}
+
         {/* Real-time System Status Pill */}
-        <div className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full bg-[#F3EEEA] border border-[#D9D0CA] text-[#5C534E] text-xs font-semibold">
+        <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full bg-[#F3EEEA] border border-[#D9D0CA] text-[#5C534E] text-xs font-semibold">
           <span className="relative flex h-2 w-2">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#A3958C] opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2 w-2 bg-[#7F726A]"></span>

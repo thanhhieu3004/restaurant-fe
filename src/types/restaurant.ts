@@ -1,8 +1,8 @@
 export type RestaurantStatus = 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE';
 
-export type FloorStatus = 'ACTIVE' | 'MAINTENANCE' | 'CLOSED';
+export type FloorStatus = 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' | 'CLOSED' | string;
 
-export type TableStatus = 'EMPTY' | 'OCCUPIED' | 'RESERVED' | 'DIRTY' | 'MAINTENANCE';
+export type TableStatus = 'EMPTY' | 'OCCUPIED' | 'RESERVED' | 'DIRTY' | 'MAINTENANCE' | string;
 
 export interface Restaurant {
   id: number;
@@ -18,22 +18,43 @@ export interface Floor {
   id: number;
   restaurantId: number;
   index: number; // e.g. 1, 2, 3...
-  name?: string; // e.g. "Tầng 1 - Sảnh chính", "Tầng 2 - Phòng máy lạnh", "Tầng 3 - Sân thượng VIP"
+  name?: string; // Optional helper for display
   status: FloorStatus;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface Table {
-  id: number;
+export interface FloorCreateRequest {
+  index: number;
   restaurantId: number;
+}
+
+/**
+ * Maps directly to backend TableEntity in TableController / tables table
+ */
+export interface TableEntity {
+  id: number;
+  restaurantId?: number;
   floorId: number;
-  tableNumber: string; // e.g. "T1-01", "T1-02", "VIP-01"
-  qrCode: string; // QR code payload / URL
+  tableNumber: string;
+  qrCode?: string;
   status: TableStatus;
   maxPerson: number;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+// Alias Table to TableEntity for compatibility
+export type Table = TableEntity;
+
+/**
+ * Maps directly to backend CreateRequest in TableController
+ */
+export interface TableCreateRequest {
+  floorId: number;
+  tableNumber: string;
+  capacity: number;
+  qrCode?: string;
 }
 
 export interface TableStatusFilterOption {
@@ -41,3 +62,4 @@ export interface TableStatusFilterOption {
   label: string;
   badgeClass: string;
 }
+

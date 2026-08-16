@@ -34,6 +34,8 @@ import { RolePermissionsMatrixModal } from './RolePermissionsMatrixModal';
 export const StaffList: React.FC = () => {
   const {
     staffs,
+    isLoading,
+    error,
     keycloakConfig,
     toggleStaffStatus,
     updateStaffRole,
@@ -316,6 +318,23 @@ export const StaffList: React.FC = () => {
         </div>
       </div>
 
+      {/* Error Alert Banner */}
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-2xl flex items-center justify-between gap-4 text-xs font-semibold">
+          <div className="flex items-center gap-2">
+            <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleManualSync}
+            className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition-all shrink-0 cursor-pointer"
+          >
+            Thử kết nối lại
+          </button>
+        </div>
+      )}
+
       {/* Staff Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -332,7 +351,16 @@ export const StaffList: React.FC = () => {
             </thead>
 
             <tbody className="divide-y divide-slate-100 font-medium">
-              {filteredStaffs.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <RefreshCw className="w-6 h-6 text-blue-600 animate-spin" />
+                      <p className="font-bold text-slate-700">Đang tải dữ liệu từ Identity API Gateway...</p>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredStaffs.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-500">
                     <div className="max-w-xs mx-auto space-y-2">
@@ -382,7 +410,13 @@ export const StaffList: React.FC = () => {
                         <div className="inline-flex items-center gap-1.5">
                           <select
                             value={staff.role}
-                            onChange={(e) => updateStaffRole(staff.id, e.target.value as KeycloakRole)}
+                            onChange={async (e) => {
+                              try {
+                                await updateStaffRole(staff.id, e.target.value as KeycloakRole);
+                              } catch (err: any) {
+                                alert(err?.message || 'Cập nhật role thất bại');
+                              }
+                            }}
                             className={`px-2.5 py-1 rounded-lg text-xs font-extrabold border cursor-pointer outline-none transition-all ${meta.badgeBg}`}
                           >
                             <option value="ADMIN">ADMIN</option>
@@ -424,7 +458,13 @@ export const StaffList: React.FC = () => {
                       <td className="py-3.5 px-4 text-center">
                         <button
                           type="button"
-                          onClick={() => toggleStaffStatus(staff.id)}
+                          onClick={async () => {
+                            try {
+                              await toggleStaffStatus(staff.id);
+                            } catch (err: any) {
+                              alert(err?.message || 'Thao tác trạng thái thất bại');
+                            }
+                          }}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
                             staff.enabled
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
@@ -471,9 +511,13 @@ export const StaffList: React.FC = () => {
                           {/* Delete */}
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               if (confirm(`Bạn có chắc chắn muốn xóa user Keycloak [${staff.username}]?`)) {
-                                deleteStaff(staff.id);
+                                try {
+                                  await deleteStaff(staff.id);
+                                } catch (err: any) {
+                                  alert(err?.message || 'Xóa user thất bại');
+                                }
                               }
                             }}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"

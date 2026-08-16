@@ -1,5 +1,26 @@
 export type CustomerStatus = 'ACTIVE' | 'VIP' | 'INACTIVE' | 'BLOCKED';
 
+export interface CustomerEntity {
+  id: number;
+  fullName: string;
+  phone: string;
+  status: CustomerStatus | string;
+}
+
+export interface CustomerCreateRequest {
+  fullName: string;
+  phone: string;
+}
+
+export interface CustomerUpdateRequest {
+  fullName: string;
+}
+
+export interface ApiResponse<T> {
+  message: string;
+  body: T | null;
+}
+
 export interface Customer {
   id: number;
   fullName: string;

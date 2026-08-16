@@ -110,3 +110,73 @@ export async function fetchOrdersByTable(
   return result.body || [];
 }
 
+/**
+ * Request GET /order/api/order/{id}
+ * Method findByIdDto in OrderController (order-api.md)
+ */
+export async function fetchOrderById(id: number): Promise<OrderDto> {
+  const url = `/order/api/order/${id}`;
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const fallbackUrl = `/api/order/${id}`;
+    const fbResponse = await fetch(fallbackUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+
+    if (!fbResponse.ok) {
+      const errJson = await fbResponse.json().catch(() => null);
+      throw new Error(
+        errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy chi tiết đơn hàng #${id}.`
+      );
+    }
+    const fbResult: ApiResponse<OrderDto> = await fbResponse.json();
+    return fbResult.body;
+  }
+
+  const result: ApiResponse<OrderDto> = await response.json();
+  return result.body;
+}
+
+/**
+ * Request GET /order/api/order/customer/{customerPhone}
+ * Method findByCustomerPhone in OrderController (order-api.md)
+ */
+export async function fetchOrdersByCustomerPhone(customerPhone: string): Promise<OrderDto[]> {
+  const cleanPhone = customerPhone.replace(/\s+/g, '');
+  const url = `/order/api/order/customer/${encodeURIComponent(cleanPhone)}`;
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const fallbackUrl = `/api/order/customer/${encodeURIComponent(cleanPhone)}`;
+    const fbResponse = await fetch(fallbackUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+
+    if (!fbResponse.ok) {
+      const errJson = await fbResponse.json().catch(() => null);
+      throw new Error(
+        errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy danh sách đơn món của khách hàng.`
+      );
+    }
+    const fbResult: ApiResponse<OrderDto[]> = await fbResponse.json();
+    return fbResult.body || [];
+  }
+
+  const result: ApiResponse<OrderDto[]> = await response.json();
+  return result.body || [];
+}
+
+
