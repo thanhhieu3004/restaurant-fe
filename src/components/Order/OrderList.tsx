@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShoppingBag,
   Plus,
@@ -32,7 +32,12 @@ export const OrderList: React.FC = () => {
     resetToDefaultOrderData,
   } = useOrder();
 
-  const { restaurants, floors, selectedRestaurantId, setSelectedRestaurantId } = useRestaurant();
+  const { restaurants, floors, selectedRestaurantId, setSelectedRestaurantId, refreshRestaurants, refreshFloors } = useRestaurant();
+
+  useEffect(() => {
+    if (restaurants.length === 0) refreshRestaurants();
+    if (floors.length === 0) refreshFloors();
+  }, [refreshRestaurants, refreshFloors, restaurants.length, floors.length]);
 
   // Filters
   const [selectedStatus, setSelectedStatus] = useState<OrderStatus | 'ALL'>('ALL');

@@ -157,7 +157,7 @@ export function canAccessTab(tab: NavigationTab, role: KeycloakRole | undefined)
 export function getDefaultTabForRole(role: KeycloakRole): NavigationTab {
   switch (role) {
     case 'ADMIN':
-      return 'overview';
+      return 'restaurants';
     case 'KITCHEN':
       return 'kitchen';
     case 'WAITER':

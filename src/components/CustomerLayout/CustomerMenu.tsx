@@ -149,6 +149,9 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
       setLastApiEndpoint('/menu/api/food');
       setLastApiStatus('200 OK (Tải toàn bộ món từ API)');
       setIsCategoryApiLoading(false);
+      if (contextFoods.length === 0 || categories.length === 0) {
+        refetchMenuFromApi();
+      }
     };
 
     loadCategoryDataFromApi();
@@ -156,7 +159,7 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [selectedCategoryId, loadCombosFromApi]);
+  }, [selectedCategoryId, loadCombosFromApi, contextFoods.length, categories.length, refetchMenuFromApi]);
 
   // Base items for the current selected view (from API array)
   const baseFoodsList = useMemo(() => {

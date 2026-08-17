@@ -37,15 +37,8 @@ export const navigationConfig: NavGroup[] = [
         roles: ['ADMIN', 'WAITER'],
         subItems: [
           {
-            id: 'overview',
-            label: 'Tổng quan',
-            roles: ['ADMIN'],
-          },
-          {
             id: 'restaurants',
             label: 'Nhà hàng',
-            badge: '3 cơ sở',
-            badgeType: 'info',
             roles: ['ADMIN'],
           },
           {
@@ -56,15 +49,6 @@ export const navigationConfig: NavGroup[] = [
           {
             id: 'tables',
             label: 'Bàn ăn',
-            badge: '48 bàn',
-            badgeType: 'info',
-            roles: ['ADMIN', 'WAITER'],
-          },
-          {
-            id: 'reservations',
-            label: 'Lịch đặt bàn',
-            badge: '6 đặt bàn',
-            badgeType: 'warning',
             roles: ['ADMIN', 'WAITER'],
           },
         ],
@@ -74,8 +58,6 @@ export const navigationConfig: NavGroup[] = [
         label: 'Quản lý lịch đặt bàn',
         iconName: 'Calendar',
         tabId: 'reservations',
-        badge: '6 mới',
-        badgeType: 'warning',
         roles: ['ADMIN', 'WAITER'],
       },
       {
@@ -92,15 +74,11 @@ export const navigationConfig: NavGroup[] = [
           {
             id: 'foods',
             label: 'Món ăn',
-            badge: '14 món',
-            badgeType: 'info',
             roles: ['ADMIN', 'KITCHEN', 'WAITER'],
           },
           {
             id: 'combos',
             label: 'Combo & Chi tiết',
-            badge: '4 combo',
-            badgeType: 'success',
             roles: ['ADMIN', 'KITCHEN'],
           },
         ],
@@ -110,8 +88,6 @@ export const navigationConfig: NavGroup[] = [
         label: 'Quản lý đơn đặt món',
         iconName: 'ShoppingBag',
         tabId: 'orders',
-        badge: '12 mới',
-        badgeType: 'warning',
         roles: ['ADMIN', 'WAITER'],
       },
       {
@@ -119,8 +95,6 @@ export const navigationConfig: NavGroup[] = [
         label: 'Quản lý đơn bếp nấu',
         iconName: 'ChefHat',
         tabId: 'kitchen',
-        badge: '5 chờ nấu',
-        badgeType: 'danger',
         roles: ['ADMIN', 'KITCHEN'],
       },
     ],
@@ -140,8 +114,6 @@ export const navigationConfig: NavGroup[] = [
         label: 'Quản lý nhân viên',
         iconName: 'UserCheck',
         tabId: 'staff',
-        badge: '24 nhân sự',
-        badgeType: 'success',
         roles: ['ADMIN'],
       },
     ],

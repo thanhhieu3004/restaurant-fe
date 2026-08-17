@@ -63,6 +63,36 @@ export interface TableCreateRequest {
   qrCode?: string;
 }
 
+/**
+ * Maps directly to backend ReserveRequest in TableController
+ */
+export interface TableReserveRequest {
+  customerPhone: string;
+  customerName: string;
+  restaurantId: number;
+  floorId: number;
+  tableId: number;
+  numberOfGuests: number;
+}
+
+/**
+ * Maps directly to backend TableDto returned by /restaurant/api/table/qrCode/{qrCode}
+ */
+export interface TableDto {
+  id: number;
+  restaurantId: number;
+  restaurantAddress?: string;
+  floorId: number;
+  tableNumber: string;
+  qrCode: string;
+  status: TableStatus | string;
+  createdAt?: string;
+  updatedAt?: string;
+  maxPerson: number;
+  restaurantName?: string;
+  floorIndex?: number;
+}
+
 export interface TableStatusFilterOption {
   value: 'ALL' | TableStatus;
   label: string;

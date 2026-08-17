@@ -75,7 +75,7 @@ export async function findAllRestaurantsApi(): Promise<ApiResponse<RestaurantEnt
 
 /**
  * GET /restaurant/api/restaurant/{id}
- * Maps to getRestaurantById(@PathVariable Long id) in RestaurantController behind API Gateway
+ * Maps to getRestaurantById(Long id) in RestaurantController behind API Gateway
  */
 export async function getRestaurantByIdApi(id: number): Promise<ApiResponse<RestaurantEntity>> {
   const response = await fetchWithAuth(`/restaurant/api/restaurant/${id}`, {
@@ -91,7 +91,7 @@ export async function getRestaurantByIdApi(id: number): Promise<ApiResponse<Rest
 
   if (!response.ok) {
     const errorMessage =
-      data?.message || `Không thể lấy thông tin nhà hàng ID #${id} (${response.status}).`;
+      data?.message || `Lỗi máy chủ (${response.status}) khi lấy chi tiết nhà hàng ID #${id}.`;
     throw new Error(errorMessage);
   }
 
@@ -100,7 +100,7 @@ export async function getRestaurantByIdApi(id: number): Promise<ApiResponse<Rest
 
 /**
  * POST /restaurant/api/restaurant
- * Maps to createRestaurant(@RequestBody RestaurantCreateRequest request) in RestaurantController behind API Gateway
+ * Maps to createRestaurant(@RequestBody RestaurantCreateRequest request) in RestaurantController
  */
 export async function createRestaurantApi(
   request: RestaurantCreateRequest
@@ -108,11 +108,7 @@ export async function createRestaurantApi(
   const response = await fetchWithAuth('/restaurant/api/restaurant', {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify({
-      name: request.name.trim(),
-      address: request.address.trim(),
-      phone: request.phone.trim(),
-    }),
+    body: JSON.stringify(request),
   });
 
   const contentType = response.headers.get('content-type');
@@ -132,7 +128,7 @@ export async function createRestaurantApi(
 
 /**
  * PUT /restaurant/api/restaurant/{id}
- * Maps to updateRestaurant(@PathVariable Long id, @RequestBody RestaurantUpdateRequest request) in RestaurantController behind API Gateway
+ * Maps to updateRestaurant(@PathVariable Long id, @RequestBody RestaurantUpdateRequest request)
  */
 export async function updateRestaurantApi(
   id: number,
@@ -141,11 +137,7 @@ export async function updateRestaurantApi(
   const response = await fetchWithAuth(`/restaurant/api/restaurant/${id}`, {
     method: 'PUT',
     headers: getAuthHeaders(),
-    body: JSON.stringify({
-      name: request.name.trim(),
-      address: request.address.trim(),
-      phone: request.phone.trim(),
-    }),
+    body: JSON.stringify(request),
   });
 
   const contentType = response.headers.get('content-type');
@@ -165,7 +157,7 @@ export async function updateRestaurantApi(
 
 /**
  * DELETE /restaurant/api/restaurant/{id}
- * Maps to deleteRestaurant(@PathVariable Long id) in RestaurantController behind API Gateway
+ * Maps to deleteRestaurant(@PathVariable Long id) in RestaurantController (Sets status to INACTIVE)
  */
 export async function deleteRestaurantApi(id: number): Promise<ApiResponse<null>> {
   const response = await fetchWithAuth(`/restaurant/api/restaurant/${id}`, {
@@ -181,7 +173,7 @@ export async function deleteRestaurantApi(id: number): Promise<ApiResponse<null>
 
   if (!response.ok) {
     const errorMessage =
-      data?.message || `Lỗi máy chủ (${response.status}) khi xóa nhà hàng ID #${id}.`;
+      data?.message || `Lỗi máy chủ (${response.status}) khi xóa/tạm ngưng nhà hàng ID #${id}.`;
     throw new Error(errorMessage);
   }
 
@@ -190,9 +182,9 @@ export async function deleteRestaurantApi(id: number): Promise<ApiResponse<null>
 
 /**
  * PUT /restaurant/api/restaurant/active/{id}
- * Maps to active(@PathVariable Long id) in RestaurantController behind API Gateway
+ * Maps to active(@PathVariable Long id) in RestaurantController (Sets status to ACTIVE)
  */
-export async function activateRestaurantApi(id: number): Promise<ApiResponse<null>> {
+export async function activeRestaurantApi(id: number): Promise<ApiResponse<RestaurantEntity | null>> {
   const response = await fetchWithAuth(`/restaurant/api/restaurant/active/${id}`, {
     method: 'PUT',
     headers: getAuthHeaders(),
@@ -210,7 +202,9 @@ export async function activateRestaurantApi(id: number): Promise<ApiResponse<nul
     throw new Error(errorMessage);
   }
 
-  return data as ApiResponse<null>;
+  return data as ApiResponse<RestaurantEntity | null>;
 }
+
+
 
 

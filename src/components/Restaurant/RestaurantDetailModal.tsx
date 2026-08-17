@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import type { RestaurantStatus } from '../../types/restaurant';
 import { useRestaurant } from '../../context/RestaurantContext';
-import { getRestaurantByIdApi, type ApiResponse, type RestaurantEntity } from '../../services/restaurantApi';
+import type { ApiResponse, RestaurantEntity } from '../../services/restaurantApi';
 
 interface RestaurantDetailModalProps {
   restaurantId: number;
@@ -44,6 +44,7 @@ export const RestaurantDetailModal: React.FC<RestaurantDetailModalProps> = ({
     restaurants,
     selectedRestaurantId,
     setSelectedRestaurantId,
+    getRestaurantById,
     getFloorsByRestaurant,
     getTablesByRestaurant,
     createFloor,
@@ -85,10 +86,10 @@ export const RestaurantDetailModal: React.FC<RestaurantDetailModalProps> = ({
 
     const fetchDetail = async () => {
       try {
-        const res = await getRestaurantByIdApi(restaurantId);
+        const data = await getRestaurantById(restaurantId);
         if (isMounted) {
-          setDetailData(res.body);
-          setApiRawResponse(res);
+          setDetailData(data);
+          setApiRawResponse(data ? { message: 'Thành công', body: data } : null);
         }
       } catch (err: any) {
         console.error(`Failed to fetch restaurant #${restaurantId} from API:`, err);
@@ -110,7 +111,7 @@ export const RestaurantDetailModal: React.FC<RestaurantDetailModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, restaurantId, localRes]);
+  }, [isOpen, restaurantId, localRes, getRestaurantById]);
 
   // Handle Reactivate Restaurant (PUT /restaurant/api/restaurant/active/{id})
   const handleReactivate = async () => {

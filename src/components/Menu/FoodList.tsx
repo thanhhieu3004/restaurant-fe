@@ -42,7 +42,15 @@ export const FoodList: React.FC = () => {
     deleteFood,
     reactivateFood,
     isLoadingCategories,
+    refetchCategories,
   } = useMenu();
+
+  useEffect(() => {
+    refetchFoods();
+    if (categories.length === 0) {
+      refetchCategories();
+    }
+  }, [refetchFoods, refetchCategories, categories.length]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'ALL'>('ALL');

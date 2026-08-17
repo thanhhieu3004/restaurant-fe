@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   AlertCircle,
   Loader2,
+  Trash2,
 } from 'lucide-react';
 import type { Reservation, ReserveStatus } from '../../types/reservation';
 import { useReservation } from '../../context/ReservationContext';
@@ -32,7 +33,7 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { checkinReservation, cancelReservation, getReservationById } = useReservation();
+  const { checkinReservation, cancelReservation, getReservationById, deleteCheckedInReservations } = useReservation();
   const { restaurants, floors, tables } = useRestaurant();
 
   const [currentData, setCurrentData] = useState<Reservation | null>(reservation);
@@ -116,6 +117,21 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
         onClose();
       } catch (err: any) {
         setActionError(err?.message || 'Lỗi khi hủy lịch đặt bàn');
+      } finally {
+        setIsProcessing(false);
+      }
+    }
+  };
+
+  const handleDeleteCheckedIn = async () => {
+    if (window.confirm(`Xác nhận xóa lịch đặt bàn đã check-in #${currentData.id}? Hành động này sẽ gọi API @DeleteMapping("/reserve/checkin").`)) {
+      setIsProcessing(true);
+      setActionError(null);
+      try {
+        await deleteCheckedInReservations([currentData.id]);
+        onClose();
+      } catch (err: any) {
+        setActionError(err?.message || 'Lỗi khi xóa lịch đặt bàn đã check-in');
       } finally {
         setIsProcessing(false);
       }
@@ -314,10 +330,34 @@ export const ReservationDetailModal: React.FC<ReservationDetailModalProps> = ({
               </div>
             </div>
           )}
+
+          {currentData.status === 'CHECKED_IN' && (
+            <div className="p-4 rounded-xl bg-rose-50/80 border border-rose-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-rose-900 font-medium">
+                <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>Lịch đặt bàn đã check-in. Bạn có thể xóa lịch này qua API DELETE.</span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDeleteCheckedIn}
+                  disabled={isProcessing}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>{isProcessing ? 'Đang xóa...' : 'Xóa Lịch Đã Check-in'}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end shrink-0">
+        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+          <div className="text-[11px] text-slate-400">
+            {currentData.status === 'CHECKED_IN' ? 'Trạng thái: ĐÃ CHECK-IN' : ''}
+          </div>
           <button
             type="button"
             onClick={onClose}

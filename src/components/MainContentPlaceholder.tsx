@@ -10,7 +10,6 @@ import type { NavigationTab } from '../types/navigation';
 import { useAuth } from '../context/AuthContext';
 import { canAccessTab } from '../utils/rbac';
 import { AccessDeniedView } from './Auth/AccessDeniedView';
-import { RestaurantOverview } from './Restaurant/RestaurantOverview';
 import { RestaurantList } from './Restaurant/RestaurantList';
 import { FloorList } from './Restaurant/FloorList';
 import { TableList } from './Restaurant/TableList';
@@ -47,11 +46,7 @@ export const MainContentPlaceholder: React.FC<MainContentProps> = ({
     );
   }
 
-  if (activeTab === 'overview') {
-    return <RestaurantOverview onNavigateTab={onNavigateTab} />;
-  }
-
-  if (activeTab === 'restaurants') {
+  if (activeTab === 'overview' || activeTab === 'restaurants') {
     return <RestaurantList />;
   }
 
@@ -185,9 +180,8 @@ export const MainContentPlaceholder: React.FC<MainContentProps> = ({
           <span>Chuyển nhanh sang Quản lý nhà hàng, tầng & bàn</span>
         </h3>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { id: 'overview' as NavigationTab, label: 'Tổng quan', desc: 'Thống kê tổng thể' },
             { id: 'restaurants' as NavigationTab, label: 'Nhà hàng', desc: 'Quản lý chuỗi cơ sở' },
             { id: 'floors' as NavigationTab, label: 'Tầng', desc: 'Khu vực & vị trí' },
             { id: 'tables' as NavigationTab, label: 'Bàn ăn', desc: 'Sơ đồ & mã QR bàn' },

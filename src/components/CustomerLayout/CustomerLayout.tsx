@@ -10,7 +10,6 @@ import type { CartItem } from './CustomerCartDrawer';
 import { useRestaurant } from '../../context/RestaurantContext';
 import { useOrder } from '../../context/OrderContext';
 import { useCustomer } from '../../context/CustomerContext';
-import { fetchTableByQrCode } from '../../services/tableApi';
 import { create } from '../../services/orderApi';
 import type { Food, ComboWithDetails } from '../../types/food';
 import type { OrderStatus } from '../../types/order';
@@ -27,7 +26,7 @@ interface CustomerLayoutProps {
 }
 
 export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin: _onSwitchToAdmin }) => {
-  const { restaurants, floors, tables } = useRestaurant();
+  const { restaurants, floors, tables, findTableByQrCode } = useRestaurant();
   const { addOrder } = useOrder();
   const { customers, addCustomer, adjustLoyaltyPoints } = useCustomer();
 
@@ -67,7 +66,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
     setQrErrorMessage(null);
     setQrNoticeMessage(null);
 
-    fetchTableByQrCode(qrCodeParam)
+    findTableByQrCode(qrCodeParam)
       .then((tableData) => {
         if (!isMounted) return;
         if (!tableData) {
@@ -135,7 +134,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
     return () => {
       isMounted = false;
     };
-  }, [qrCodeParam]);
+  }, [qrCodeParam, findTableByQrCode]);
 
   // Cart State (Initialized from localStorage, reset if older than 1 day / 24 hours)
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {

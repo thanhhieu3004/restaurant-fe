@@ -111,11 +111,6 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, []);
 
-  // Fetch on mount
-  useEffect(() => {
-    fetchCustomers();
-  }, [fetchCustomers]);
-
   /**
    * Get single customer by ID from real Backend API
    * GET /customer/api/customer/{id}
@@ -408,9 +403,9 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   };
 
-  const refreshCustomers = async () => {
+  const refreshCustomers = useCallback(async () => {
     await fetchCustomers();
-  };
+  }, [fetchCustomers]);
 
   return (
     <CustomerContext.Provider

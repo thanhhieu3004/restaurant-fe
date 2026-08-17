@@ -1,6 +1,5 @@
 import type {
   ApiResponse,
-  SpringPage,
   ReserveTableRequest,
   ReserveEntity,
 } from '../types/reservation';
@@ -116,25 +115,17 @@ export async function reserveTableApi(
 }
 
 /**
- * 2. Lấy danh sách đặt bàn có phân trang
- * GET /reservation/api/reservation?page={page}&size={size}
- * Response: ApiResponse<Page<ReserveEntity>>
+ * 2. Lấy tất cả danh sách đặt bàn (Backend trả về List<ReserveEntity>)
+ * GET /reservation/api/reservation
+ * Response: ApiResponse<List<ReserveEntity>>
  */
-export async function findAllReservationsApi(
-  page = 0,
-  size = 10
-): Promise<ApiResponse<SpringPage<ReserveEntity>>> {
-  const params = new URLSearchParams({
-    page: String(page),
-    size: String(size),
-  });
-
-  const response = await fetchWithAuth(`/reservation/api/reservation?${params.toString()}`, {
+export async function findAllReservationsApi(): Promise<ApiResponse<ReserveEntity[]>> {
+  const response = await fetchWithAuth('/reservation/api/reservation', {
     method: 'GET',
     headers: getReservationHeaders(),
   });
 
-  return handleApiResponse<SpringPage<ReserveEntity>>(
+  return handleApiResponse<ReserveEntity[]>(
     response,
     'Lỗi khi lấy danh sách đặt bàn'
   );
@@ -180,25 +171,23 @@ export async function checkinReservationApi(
   );
 }
 
+/**
+ * 5. Lấy danh sách lịch đặt bàn theo nhà hàng (Backend trả về List<ReserveEntity>)
+ * GET /reservation/api/reservation/restaurant/{restaurantId}
+ * Response: ApiResponse<List<ReserveEntity>>
+ */
 export async function findReservationsByRestaurantIdApi(
-  restaurantId: number,
-  page = 0,
-  size = 10
-): Promise<ApiResponse<SpringPage<ReserveEntity>>> {
-  const params = new URLSearchParams({
-    page: String(page),
-    size: String(size),
-  });
-
+  restaurantId: number
+): Promise<ApiResponse<ReserveEntity[]>> {
   const response = await fetchWithAuth(
-    `/reservation/api/reservation/restaurant/${restaurantId}?${params.toString()}`,
+    `/reservation/api/reservation/restaurant/${restaurantId}`,
     {
       method: 'GET',
       headers: getReservationHeaders(),
     }
   );
 
-  return handleApiResponse<SpringPage<ReserveEntity>>(
+  return handleApiResponse<ReserveEntity[]>(
     response,
     `Lỗi khi lấy danh sách lịch đặt bàn theo nhà hàng #${restaurantId}`
   );
@@ -242,6 +231,58 @@ export async function findReservationsByCustomerPhoneApi(
   return handleApiResponse<ReserveEntity[]>(
     response,
     `Lỗi khi lấy danh sách lịch đặt bàn của khách hàng ${customerPhone}`
+  );
+}
+
+/**
+ * 8. Lấy danh sách lịch đặt bàn theo nhà hàng, lầu có trạng thái CONFIRMED
+ * GET /reservation/api/reservation/reserve?restaurantId={restaurantId}&floorId={floorId}
+ * Response: ApiResponse<List<ReserveEntity>>
+ */
+export async function findReservationForReserveApi(
+  restaurantId: number,
+  floorId: number
+): Promise<ApiResponse<ReserveEntity[]>> {
+  const params = new URLSearchParams({
+    restaurantId: String(restaurantId),
+    floorId: String(floorId),
+  });
+
+  const response = await fetchWithAuth(
+    `/reservation/api/reservation/reserve?${params.toString()}`,
+    {
+      method: 'GET',
+      headers: getReservationHeaders(),
+    }
+  );
+
+  return handleApiResponse<ReserveEntity[]>(
+    response,
+    'Lỗi khi lấy danh sách lịch đặt bàn CONFIRMED theo nhà hàng và lầu'
+  );
+}
+
+/**
+ * 9. Xóa các lịch đặt bàn đã checkin
+ * DELETE /reservation/api/reservation/reserve/checkin
+ * Body: List<Long> (e.g. [1, 2, 3])
+ * Response: ApiResponse<?>
+ */
+export async function deleteByStatusCheckinApi(
+  ids: number[]
+): Promise<ApiResponse<any>> {
+  const response = await fetchWithAuth(
+    '/reservation/api/reservation/reserve/checkin',
+    {
+      method: 'DELETE',
+      headers: getReservationHeaders(undefined, true),
+      body: JSON.stringify(ids),
+    }
+  );
+
+  return handleApiResponse<any>(
+    response,
+    'Lỗi khi xóa các lịch đặt bàn đã checkin'
   );
 }
 

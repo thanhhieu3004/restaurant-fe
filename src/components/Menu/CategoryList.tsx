@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Layers,
   Search,
@@ -31,6 +31,10 @@ export const CategoryList: React.FC = () => {
     getCategoryByIdFromApi,
     foods,
   } = useMenu();
+
+  useEffect(() => {
+    refetchCategories();
+  }, [refetchCategories]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');

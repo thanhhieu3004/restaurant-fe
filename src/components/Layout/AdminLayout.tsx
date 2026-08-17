@@ -20,7 +20,7 @@ import { Outlet, useNavigate } from 'react-router-dom';
 export const AdminRouteLayout: React.FC = () => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<NavigationTab>(() => {
-    return user?.role ? getDefaultTabForRole(user.role) : 'overview';
+    return user?.role ? getDefaultTabForRole(user.role) : 'restaurants';
   });
   const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState<boolean>(false);

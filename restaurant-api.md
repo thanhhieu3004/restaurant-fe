@@ -6,7 +6,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -19,7 +21,7 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
             .pathMatchers("/reservation/api/**").hasAnyRole("WAITER", "ADMIN")
 
             .pathMatchers("/restaurant/api/table/qrCode/**").permitAll()
-            .pathMatchers("/restaurant/api/table/**").hasAnyRole("WAITER") // nhân viên cập nhật status bàn
+            .pathMatchers("/restaurant/api/table/**").hasAnyRole("WAITER", "ADMIN") // nhân viên cập nhật status bàn
             .pathMatchers("/restaurant/api/**").hasAnyRole("ADMIN")
             
             .pathMatchers("/payment/api/**").hasAnyRole("WAITER", "ADMIN")

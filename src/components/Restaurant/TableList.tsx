@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Utensils,
   Plus,
@@ -14,11 +14,14 @@ import {
   RefreshCw,
   AlertCircle,
   CheckCircle2,
+  Calendar,
 } from 'lucide-react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import type { TableEntity, TableStatus } from '../../types/restaurant';
 import { QrCodeModal } from './QrCodeModal';
 import { TableDetailModal } from './TableDetailModal';
+import { TableReserveModal } from './TableReserveModal';
+import { QrCodeLookupModal } from './QrCodeLookupModal';
 
 export const TableList: React.FC = () => {
   const {
@@ -33,10 +36,18 @@ export const TableList: React.FC = () => {
     clearApiNotice,
     clearApiError,
     refreshTables,
+    refreshFloors,
+    refreshRestaurants,
     createTable,
     getFloorsByRestaurant,
     getTablesByRestaurant,
   } = useRestaurant();
+
+  useEffect(() => {
+    refreshTables();
+    if (floors.length === 0) refreshFloors();
+    if (restaurants.length === 0) refreshRestaurants();
+  }, [refreshTables, refreshFloors, refreshRestaurants, floors.length, restaurants.length]);
 
   const currentRestaurant =
     restaurants.find((r) => r.id === selectedRestaurantId) || restaurants[0];
@@ -59,6 +70,8 @@ export const TableList: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedDetailTableId, setSelectedDetailTableId] = useState<number | null>(null);
   const [selectedQrTable, setSelectedQrTable] = useState<TableEntity | null>(null);
+  const [selectedReserveTable, setSelectedReserveTable] = useState<TableEntity | null>(null);
+  const [isQrLookupOpen, setIsQrLookupOpen] = useState(false);
 
   // Form State for Creating Table (POST /restaurant/api/table)
   const [formFloorId, setFormFloorId] = useState<number>(0);
@@ -253,6 +266,16 @@ export const TableList: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setIsQrLookupOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs transition-all shadow-2xs cursor-pointer shrink-0"
+            title="Tra cứu bàn theo mã QR (GET /restaurant/api/table/qrCode/{qrCode})"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>Tra cứu QR</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleOpenAddModal}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer shrink-0"
           >
@@ -420,15 +443,25 @@ export const TableList: React.FC = () => {
                   </button>
                 </div>
 
-                {/* QR Action button */}
-                <div className="pt-1">
+                {/* QR & Reserve Action buttons */}
+                <div className="pt-1 flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setSelectedQrTable(tbl)}
-                    className="w-full py-1.5 px-2 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 rounded-lg text-[11px] font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 py-1.5 px-2 bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 rounded-lg text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <QrCode className="w-3.5 h-3.5" />
-                    <span>Mã QR bàn</span>
+                    <span>Mã QR</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedReserveTable(tbl)}
+                    className="flex-1 py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                    title="Đặt bàn trước (POST /restaurant/api/table/reserve)"
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Đặt bàn</span>
                   </button>
                 </div>
               </div>
@@ -496,6 +529,15 @@ export const TableList: React.FC = () => {
                           >
                             <QrCode className="w-3.5 h-3.5" />
                             <span>Mã QR</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReserveTable(tbl)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-semibold text-[11px] transition-colors cursor-pointer"
+                            title="Đặt bàn trước"
+                          >
+                            <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                            <span>Đặt bàn</span>
                           </button>
                         </div>
                       </td>
@@ -658,6 +700,30 @@ export const TableList: React.FC = () => {
           onClose={() => setSelectedQrTable(null)}
         />
       )}
+
+      {/* Table Reserve Modal (POST /restaurant/api/table/reserve) */}
+      {selectedReserveTable && (
+        <TableReserveModal
+          table={selectedReserveTable}
+          restaurant={currentRestaurant}
+          floor={floors.find((f) => f.id === selectedReserveTable.floorId)}
+          isOpen={!!selectedReserveTable}
+          onClose={() => setSelectedReserveTable(null)}
+          onSuccess={() => {
+            refreshTables();
+          }}
+        />
+      )}
+
+      {/* QR Code Lookup Modal (GET /restaurant/api/table/qrCode/{qrCode}) */}
+      <QrCodeLookupModal
+        isOpen={isQrLookupOpen}
+        onClose={() => setIsQrLookupOpen(false)}
+        onSelectTable={(tableDto) => {
+          setIsQrLookupOpen(false);
+          setSelectedDetailTableId(tableDto.id);
+        }}
+      />
     </div>
   );
 };

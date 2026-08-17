@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Store,
   Plus,
@@ -49,6 +49,10 @@ export const RestaurantList: React.FC = () => {
     getFloorsByRestaurant,
     getTablesByRestaurant,
   } = useRestaurant();
+
+  useEffect(() => {
+    refreshRestaurants();
+  }, [refreshRestaurants]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | RestaurantStatus>('ALL');

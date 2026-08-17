@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   Users,
@@ -14,6 +14,11 @@ import {
 import { useRestaurant } from '../../context/RestaurantContext';
 import { useReservation } from '../../context/ReservationContext';
 import { useCustomer } from '../../context/CustomerContext';
+import { findReservationForReserveApi } from '../../services/reservationApi';
+import { getTablesByRestaurantAndFloorApi } from '../../services/tableApi';
+import { filterAvailableTables } from '../../utils/reservationFilter';
+import type { TableEntity } from '../../types/restaurant';
+import type { ReserveEntity } from '../../types/reservation';
 
 export const CustomerReservation: React.FC = () => {
   const { restaurants, floors, tables } = useRestaurant();
@@ -24,9 +29,7 @@ export const CustomerReservation: React.FC = () => {
   const [selectedFloorId, setSelectedFloorId] = useState<number>(
     floors.find((f) => f.restaurantId === (restaurants[0]?.id || 1))?.id || 1
   );
-  const [selectedTableId, setSelectedTableId] = useState<number>(
-    tables.find((t) => t.restaurantId === (restaurants[0]?.id || 1))?.id || 101
-  );
+  const [selectedTableId, setSelectedTableId] = useState<number>(0);
 
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
@@ -37,15 +40,75 @@ export const CustomerReservation: React.FC = () => {
   const [numberOfGuests, setNumberOfGuests] = useState<number>(2);
   const [note, setNote] = useState<string>('');
 
+  const [floorReservations, setFloorReservations] = useState<ReserveEntity[]>([]);
+  const [floorTables, setFloorTables] = useState<TableEntity[]>([]);
   const [isSuccess, setIsSuccess] = useState<boolean>(false);
   const [createdReservationId, setCreatedReservationId] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const availableFloors = floors.filter((f) => f.restaurantId === selectedRestId);
-  const availableTables = tables.filter(
-    (t) => t.restaurantId === selectedRestId && t.floorId === selectedFloorId
-  );
+
+  // Fetch confirmed reservations and tables for the chosen restaurant and floor
+  useEffect(() => {
+    let isCancelled = false;
+    if (selectedRestId && selectedFloorId) {
+      Promise.allSettled([
+        findReservationForReserveApi(selectedRestId, selectedFloorId),
+        getTablesByRestaurantAndFloorApi(selectedRestId, selectedFloorId),
+      ]).then(([resResult, tblResult]) => {
+        if (isCancelled) return;
+        if (resResult.status === 'fulfilled' && resResult.value.body) {
+          setFloorReservations(resResult.value.body);
+        } else {
+          setFloorReservations([]);
+        }
+
+        if (tblResult.status === 'fulfilled' && tblResult.value.body) {
+          setFloorTables(tblResult.value.body);
+        } else {
+          const fallback = tables.filter(
+            (t) => (t.restaurantId === selectedRestId || !t.restaurantId) && t.floorId === selectedFloorId
+          );
+          setFloorTables(fallback);
+        }
+      });
+    }
+    return () => {
+      isCancelled = true;
+    };
+  }, [selectedRestId, selectedFloorId, tables]);
+
+  // Selected check-in Instant
+  const selectedCheckinMs = React.useMemo(() => {
+    try {
+      return new Date(`${checkinDate}T${checkinTime}:00`).getTime();
+    } catch {
+      return Date.now();
+    }
+  }, [checkinDate, checkinTime]);
+
+  // Filter available tables based on the business rules
+  const { availableTables } = React.useMemo(() => {
+    const baseTables = floorTables.length > 0
+      ? floorTables
+      : tables.filter(
+          (t) => (t.restaurantId === selectedRestId || !t.restaurantId) && t.floorId === selectedFloorId
+        );
+    return filterAvailableTables(baseTables, floorReservations, selectedCheckinMs, Date.now());
+  }, [floorTables, tables, selectedRestId, selectedFloorId, floorReservations, selectedCheckinMs]);
+
+  // Auto-select table
+  useEffect(() => {
+    if (availableTables.length > 0) {
+      const exists = availableTables.some((t) => t.id === selectedTableId);
+      if (!exists) {
+        setSelectedTableId(availableTables[0].id);
+      }
+    } else {
+      setSelectedTableId(0);
+    }
+  }, [availableTables, selectedTableId]);
 
   const matchedCustomer = customerPhone.trim().length >= 9
     ? customers.find((c) => c.phone === customerPhone.trim())
@@ -66,7 +129,7 @@ export const CustomerReservation: React.FC = () => {
     try {
       const checkinIso = new Date(`${checkinDate}T${checkinTime}:00`).toISOString();
 
-      const res = await reserveTable({
+      await reserveTable({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         restaurantId: selectedRestId,
@@ -77,7 +140,7 @@ export const CustomerReservation: React.FC = () => {
         note: note.trim() || undefined,
       });
 
-      setCreatedReservationId(res.id);
+      setCreatedReservationId(Math.floor(Date.now() % 100000));
       setIsSuccess(true);
     } catch (err: any) {
       setSubmitError(err?.message || 'Không thể gửi yêu cầu đặt bàn');

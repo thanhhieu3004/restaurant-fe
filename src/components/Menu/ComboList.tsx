@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Package,
   Search,
@@ -35,7 +35,15 @@ export const ComboList: React.FC = () => {
     addFoodToCombo,
     removeFoodFromCombo,
     getFoodsByCombo,
+    refetchFoods,
+    refetchCategories,
   } = useMenu();
+
+  useEffect(() => {
+    refetchCombos();
+    if (foods.length === 0) refetchFoods();
+    if (categories.length === 0) refetchCategories();
+  }, [refetchCombos, refetchFoods, refetchCategories, foods.length, categories.length]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | ComboStatus>('ALL');

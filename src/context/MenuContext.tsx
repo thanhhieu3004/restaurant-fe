@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback } from 'react';
 import type { Category, Food, Combo, ComboDetail, ComboWithDetails } from '../types/food';
 import {
   fetchCategoriesFromApi,
@@ -781,13 +781,6 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoadingMenu(false);
     }
-  }, [refetchCategories, refetchCombos, refetchFoods]);
-
-  // Initial load on mount
-  useEffect(() => {
-    refetchCategories();
-    refetchCombos();
-    refetchFoods();
   }, [refetchCategories, refetchCombos, refetchFoods]);
 
   // Helper Queries

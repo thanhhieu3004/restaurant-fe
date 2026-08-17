@@ -29,7 +29,7 @@ export const FoodDetailModal: React.FC<FoodDetailModalProps> = ({
     }).format(price);
   };
 
-  const isAvailable = food.status === 'AVAILABLE';
+  const isAvailable = food.status === 'ACTIVE';
 
   const handleAdd = () => {
     if (!isAvailable) return;

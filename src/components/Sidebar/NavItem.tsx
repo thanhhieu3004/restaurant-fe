@@ -15,7 +15,6 @@ import {
   Dot,
 } from 'lucide-react';
 import type { NavItemConfig, NavigationTab } from '../../config/navigationConfig';
-import { Badge } from './Badge';
 
 interface NavItemProps {
   item: NavItemConfig;
@@ -103,9 +102,6 @@ export const NavItem: React.FC<NavItemProps> = ({
 
         {!isCollapsed && (
           <div className="flex items-center gap-2 shrink-0 ml-2">
-            {item.badge && (
-              <Badge content={item.badge} type={item.badgeType || 'info'} />
-            )}
             {hasSubItems && (
               <span className="text-[#AA9D95] group-hover:text-[#756962] transition-transform">
                 {isOpen ? (
@@ -145,9 +141,6 @@ export const NavItem: React.FC<NavItemProps> = ({
                   />
                   <span className="truncate whitespace-nowrap">{sub.label}</span>
                 </div>
-                {sub.badge && (
-                  <Badge content={sub.badge} type={sub.badgeType || 'info'} />
-                )}
               </button>
             );
           })}

@@ -7,7 +7,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -20,7 +22,7 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
             .pathMatchers("/reservation/api/**").hasAnyRole("WAITER", "ADMIN")
 
             .pathMatchers("/restaurant/api/table/qrCode/**").permitAll()
-            .pathMatchers("/restaurant/api/table/**").hasAnyRole("WAITER") // nhân viên cập nhật status bàn
+            .pathMatchers("/restaurant/api/table/**").hasAnyRole("WAITER", "ADMIN") // nhân viên cập nhật status bàn
             .pathMatchers("/restaurant/api/**").hasAnyRole("ADMIN")
             
             .pathMatchers("/payment/api/**").hasAnyRole("WAITER", "ADMIN")
@@ -67,7 +69,7 @@ public class FloorController {
 
     @DeleteMapping
     public ResponseEntity<?> delete(@RequestParam Long restaurantId, @RequestParam Long floorId){
-        floorService.delete(restaurantId, floorId);
+        restaurantStatusService.updateStatusFloor(restaurantId, floorId, "INACTIVE");
             return ResponseEntity.ok(ApiResponse.<FloorEntity>builder()
                 .message("Xóa lầu thành công")
                 .body(null)
@@ -80,6 +82,19 @@ public class FloorController {
             .message("Lấy danh sách lầu thành công")
             .body(floorService.findAll())
             .build());
+    }
+
+    @PostMapping("/active")
+    public ResponseEntity<?> active(
+        @RequestParam("restaurantId") Long restaurantId,
+        @RequestParam("floorId") Long floorId
+    ){
+        restaurantStatusService.updateStatusFloor(restaurantId, floorId, "ACTIVE");
+        ApiResponse<?> apiResponse = ApiResponse.builder()
+                            .body(null)
+                            .message("ACTIVE lầu thành công")
+                            .build();
+        return ResponseEntity.ok(apiResponse);
     }
 }
 

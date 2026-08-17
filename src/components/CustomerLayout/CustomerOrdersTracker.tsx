@@ -16,7 +16,8 @@ import {
 import type { Table, Floor, Restaurant } from '../../types/restaurant';
 import type { OrderStatus, OrderDetailStatus } from '../../types/order';
 import { fetchOrdersByTable, type OrderDto, type OrderDetailDto } from '../../services/orderApi';
-import { fetchTableByQrCode, type TableDto } from '../../services/tableApi';
+import type { TableDto } from '../../services/tableApi';
+import { useRestaurant } from '../../context/RestaurantContext';
 
 interface CustomerOrdersTrackerProps {
   selectedTable: { table: Table; floor: Floor; restaurant: Restaurant } | null;
@@ -29,6 +30,7 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
   qrCodeParam,
   onOpenMenu,
 }) => {
+  const { findTableByQrCode } = useRestaurant();
   const [apiOrders, setApiOrders] = useState<OrderDto[]>([]);
   const [fetchedTableInfo, setFetchedTableInfo] = useState<TableDto | null>(null);
   const [isLoadingApi, setIsLoadingApi] = useState<boolean>(false);
@@ -53,7 +55,10 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
         restaurantId = selectedTable.restaurant.id;
       } else if (qrCodeParam) {
         // Fallback only if selectedTable is not available yet
-        const tableData = await fetchTableByQrCode(qrCodeParam);
+        const tableData = await findTableByQrCode(qrCodeParam);
+        if (!tableData) {
+          throw new Error(`Không tìm thấy thông tin bàn cho mã QR '${qrCodeParam}'`);
+        }
         setFetchedTableInfo(tableData);
         tableId = tableData.id;
         floorId = tableData.floorId;
@@ -74,7 +79,7 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
     } finally {
       setIsLoadingApi(false);
     }
-  }, [qrCodeParam, selectedTable]);
+  }, [qrCodeParam, selectedTable, findTableByQrCode]);
 
   // Request API when component renders or target table/qr changes
   useEffect(() => {

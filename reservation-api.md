@@ -6,7 +6,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -19,7 +21,7 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
             .pathMatchers("/reservation/api/**").hasAnyRole("WAITER", "ADMIN")
 
             .pathMatchers("/restaurant/api/table/qrCode/**").permitAll()
-            .pathMatchers("/restaurant/api/table/**").hasAnyRole("WAITER", "ADMIN") // nhân viên cập nhật status bàn
+            .pathMatchers("/restaurant/api/table/**").hasAnyRole("WAITER") // nhân viên cập nhật status bàn
             .pathMatchers("/restaurant/api/**").hasAnyRole("ADMIN")
             
             .pathMatchers("/payment/api/**").hasAnyRole("WAITER", "ADMIN")
@@ -33,7 +35,7 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
 
 url_api_gateway: http://localhost:8087/
 
-dưới đây là api restaurant service đằng sau api_gateway ở backend:
+dưới đây là api reservation service đằng sau api_gateway ở backend:
 @RestController
 @RequestMapping("/api/reservation")
 @RequiredArgsConstructor
@@ -52,11 +54,9 @@ public class ReservationController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<ReserveEntity>>> findAll(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        Page<ReserveEntity> entities = reserveService.findAll(page, size);
-        return ResponseEntity.ok(ApiResponse.<Page<ReserveEntity>>builder().body(entities)
+    public ResponseEntity<ApiResponse<List<ReserveEntity>>> findAll() {
+        List<ReserveEntity> entities = reserveService.findAll();
+        return ResponseEntity.ok(ApiResponse.<List<ReserveEntity>>builder().body(entities)
                 .message("Lấy danh sách đặt bàn thành công").build());
     }
 
@@ -92,12 +92,9 @@ public class ReservationController {
     }
 
     @GetMapping("/restaurant/{restaurantId}")
-    public ResponseEntity<ApiResponse<Page<ReserveEntity>>> findByRestaurantId(@PathVariable Long restaurantId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size
-    ){
-        return ResponseEntity.ok(ApiResponse.<Page<ReserveEntity>>builder()
-                .body(reserveService.findByRestaurantId(restaurantId, page, size))
+    public ResponseEntity<ApiResponse<List<ReserveEntity>>> findByRestaurantId(@PathVariable Long restaurantId){
+        return ResponseEntity.ok(ApiResponse.<List<ReserveEntity>>builder()
+                .body(reserveService.findByRestaurantId(restaurantId))
                 .message("Lấy danh sách lịch đặt bàn theo nhà hàng thành công")
                 .build());
     }
@@ -107,6 +104,28 @@ public class ReservationController {
         ApiResponse<List<ReserveEntity>> apiResponse = ApiResponse.<List<ReserveEntity>>builder()
                         .body(reserveService.findByCustomerPhone(phone))
                         .message("Lấy danh sách lịch đặt bàn của khách hàng thành công")
+                        .build();
+        return ResponseEntity.ok(apiResponse);
+    }
+
+    @GetMapping("/reserve")
+    public ResponseEntity<?> findReservationForReserve(
+        @RequestParam("restaurantId") Long restaurantId,
+        @RequestParam("floorId") Long floorId
+    ){
+        ApiResponse<List<ReserveEntity>> apiResponse = ApiResponse.<List<ReserveEntity>>builder()
+                                .body(reserveService.findReservationForReserve(restaurantId, floorId))
+                                .message("Tìm lịch đặt bàn theo nhà hàng, lầu, trạng thái CONFIRMED thành công")
+                                .build();
+        return ResponseEntity.ok(apiResponse);
+    
+    }
+
+    @DeleteMapping("/reserve/checkin")
+    public ResponseEntity<?> deleteByStatusCheckin(@RequestBody List<Long> ids){
+        ApiResponse<?> apiResponse = ApiResponse.builder()
+                        .body(reserveService.deleteByStatusCheckin(ids))
+                        .message("Xóa các lịch đặt bàn đã checkin thành công")
                         .build();
         return ResponseEntity.ok(apiResponse);
     }

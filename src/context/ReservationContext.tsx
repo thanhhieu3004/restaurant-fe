@@ -1,9 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback } from 'react';
 import type {
   ReserveEntity,
   ReserveTableRequest,
   ReserveStatus,
-  SpringPage,
 } from '../types/reservation';
 import {
   findAllReservationsApi,
@@ -13,35 +12,30 @@ import {
   checkinReservationApi,
   cancelReservationApi,
   findReservationsByCustomerPhoneApi,
+  deleteByStatusCheckinApi,
 } from '../services/reservationApi';
 import { useRestaurant } from './RestaurantContext';
 
 interface ReservationContextType {
   reservations: ReserveEntity[];
-  pageData: SpringPage<ReserveEntity> | null;
-  currentPage: number;
-  pageSize: number;
-  totalPages: number;
-  totalElements: number;
   isLoading: boolean;
   error: string | null;
   filterRestaurantId: number | null;
 
   // Real backend API actions matching reservation-api.md
-  fetchReservations: (page?: number, size?: number, restaurantId?: number | null) => Promise<void>;
-  fetchReservationsByRestaurant: (restaurantId: number, page?: number, size?: number) => Promise<void>;
+  fetchReservations: (restaurantId?: number | null) => Promise<void>;
+  fetchReservationsByRestaurant: (restaurantId: number) => Promise<void>;
   fetchReservationsByCustomerPhone: (customerPhone: string) => Promise<ReserveEntity[]>;
   getReservationById: (id: number) => Promise<ReserveEntity>;
   reserveTable: (request: ReserveTableRequest) => Promise<boolean>;
   checkinReservation: (id: number) => Promise<ReserveEntity>;
   cancelReservation: (id: number) => Promise<ReserveEntity>;
+  deleteCheckedInReservations: (ids: number[]) => Promise<boolean>;
 
   // Status transition helper matching Spring Boot endpoints
   updateReservationStatus: (id: number, newStatus: ReserveStatus) => Promise<boolean>;
 
-  // Pagination, filter & state helpers
-  setPage: (page: number) => void;
-  setPageSize: (size: number) => void;
+  // State helpers
   setFilterRestaurantId: (restaurantId: number | null) => void;
   refresh: () => Promise<void>;
   clearError: () => void;
@@ -56,43 +50,30 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const { updateTableStatus } = useRestaurant();
 
   const [reservations, setReservations] = useState<ReserveEntity[]>([]);
-  const [pageData, setPageData] = useState<SpringPage<ReserveEntity> | null>(null);
-  const [currentPage, setCurrentPage] = useState<number>(0);
-  const [pageSize, setPageSizeState] = useState<number>(10);
   const [filterRestaurantId, setFilterRestaurantIdState] = useState<number | null>(null);
-  const [totalPages, setTotalPages] = useState<number>(0);
-  const [totalElements, setTotalElements] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   /**
-   * Fetch paginated list of reservations:
-   * - If restaurantId is specified -> GET /reservation/api/reservation/restaurant/{restaurantId}?page={page}&size={size}
-   * - Otherwise -> GET /reservation/api/reservation?page={page}&size={size}
+   * Fetch full list of reservations from backend:
+   * - If restaurantId is specified -> GET /reservation/api/reservation/restaurant/{restaurantId}
+   * - Otherwise -> GET /reservation/api/reservation
+   * Backend returns ApiResponse<List<ReserveEntity>>
    */
   const fetchReservations = useCallback(
-    async (page = currentPage, size = pageSize, restaurantId = filterRestaurantId) => {
+    async (restaurantId = filterRestaurantId) => {
       setIsLoading(true);
       setError(null);
       try {
         const response =
           restaurantId !== null && restaurantId !== undefined
-            ? await findReservationsByRestaurantIdApi(restaurantId, page, size)
-            : await findAllReservationsApi(page, size);
+            ? await findReservationsByRestaurantIdApi(restaurantId)
+            : await findAllReservationsApi();
 
-        if (response?.body) {
-          const p = response.body;
-          setPageData(p);
-          setReservations(p.content || []);
-          setCurrentPage(p.number ?? page);
-          setPageSizeState(p.size ?? size);
-          setTotalPages(p.totalPages ?? 0);
-          setTotalElements(p.totalElements ?? 0);
+        if (response?.body && Array.isArray(response.body)) {
+          setReservations(response.body);
         } else {
           setReservations([]);
-          setPageData(null);
-          setTotalPages(0);
-          setTotalElements(0);
         }
       } catch (err: any) {
         const message =
@@ -102,39 +83,29 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
             : 'Không thể tải danh sách lịch đặt bàn từ máy chủ');
         setError(message);
         setReservations([]);
-        setPageData(null);
-        setTotalPages(0);
-        setTotalElements(0);
         console.error('[Reservation API] Fetch error:', err);
       } finally {
         setIsLoading(false);
       }
     },
-    [currentPage, pageSize, filterRestaurantId]
+    [filterRestaurantId]
   );
 
   /**
-   * Explicit helper for viewing reservations by restaurant
-   * GET /reservation/api/reservation/restaurant/{restaurantId}?page={page}&size={size}
+   * Helper for viewing reservations by restaurant
+   * GET /reservation/api/reservation/restaurant/{restaurantId}
    */
   const fetchReservationsByRestaurant = useCallback(
-    async (restaurantId: number, page = 0, size = pageSize) => {
+    async (restaurantId: number) => {
       setFilterRestaurantIdState(restaurantId);
-      setCurrentPage(page);
-      await fetchReservations(page, size, restaurantId);
+      await fetchReservations(restaurantId);
     },
-    [pageSize, fetchReservations]
+    [fetchReservations]
   );
 
   const setFilterRestaurantId = (restaurantId: number | null) => {
     setFilterRestaurantIdState(restaurantId);
-    setCurrentPage(0);
   };
-
-  // Initial fetch on mount or when page/pageSize/filter changes
-  useEffect(() => {
-    fetchReservations(currentPage, pageSize, filterRestaurantId);
-  }, [currentPage, pageSize, filterRestaurantId, fetchReservations]);
 
   /**
    * Fetch single reservation detail: GET /reservation/api/reservation/{id}
@@ -166,7 +137,7 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
           updateTableStatus(request.tableId, 'RESERVED');
         }
         // Refetch current list to reflect newly created reservation
-        await fetchReservations(0, pageSize, filterRestaurantId);
+        await fetchReservations(filterRestaurantId);
         return true;
       }
       throw new Error(response.message || 'Đặt bàn không thành công');
@@ -201,8 +172,8 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
         }
       }
 
-      // Refresh list to keep page synchronization
-      await fetchReservations(currentPage, pageSize, filterRestaurantId);
+      // Refresh list to keep synchronization
+      await fetchReservations(filterRestaurantId);
       return updatedEntity;
     } catch (err: any) {
       const message = err?.message || `Lỗi khi check-in lịch đặt bàn #${id}`;
@@ -236,12 +207,37 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
       }
 
       // Refresh list
-      await fetchReservations(currentPage, pageSize, filterRestaurantId);
+      await fetchReservations(filterRestaurantId);
       return updatedEntity;
     } catch (err: any) {
       const message = err?.message || `Lỗi khi hủy lịch đặt bàn #${id}`;
       setError(message);
       console.error(`[Reservation API] cancelReservation #${id} error:`, err);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /**
+   * Delete checked-in reservations: DELETE /reservation/api/reservation/reserve/checkin
+   * Body: List<Long> (e.g. [1, 2, 3])
+   */
+  const deleteCheckedInReservations = async (ids: number[]): Promise<boolean> => {
+    if (!ids || ids.length === 0) return false;
+    setIsLoading(true);
+    setError(null);
+    try {
+      await deleteByStatusCheckinApi(ids);
+      // Remove deleted entities from local list
+      setReservations((prev) => prev.filter((r) => !ids.includes(r.id)));
+      // Refetch from backend to ensure synchronization
+      await fetchReservations(filterRestaurantId);
+      return true;
+    } catch (err: any) {
+      const message = err?.message || 'Lỗi khi xóa các lịch đặt bàn đã check-in';
+      setError(message);
+      console.error('[Reservation API] deleteCheckedInReservations error:', err);
       throw err;
     } finally {
       setIsLoading(false);
@@ -277,17 +273,8 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
     return false;
   };
 
-  const setPage = (page: number) => {
-    setCurrentPage(page);
-  };
-
-  const setPageSize = (size: number) => {
-    setPageSizeState(size);
-    setCurrentPage(0);
-  };
-
   const refresh = async () => {
-    await fetchReservations(currentPage, pageSize, filterRestaurantId);
+    await fetchReservations(filterRestaurantId);
   };
 
   const clearError = () => {
@@ -298,11 +285,6 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
     <ReservationContext.Provider
       value={{
         reservations,
-        pageData,
-        currentPage,
-        pageSize,
-        totalPages,
-        totalElements,
         isLoading,
         error,
         filterRestaurantId,
@@ -313,9 +295,8 @@ export const ReservationProvider: React.FC<{ children: React.ReactNode }> = ({ c
         reserveTable,
         checkinReservation,
         cancelReservation,
+        deleteCheckedInReservations,
         updateReservationStatus,
-        setPage,
-        setPageSize,
         setFilterRestaurantId,
         refresh,
         clearError,
@@ -334,3 +315,4 @@ export const useReservation = () => {
   }
   return context;
 };
+

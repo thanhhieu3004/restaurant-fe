@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { QrCode, X, Copy, Check, Download, Printer, RefreshCw, AlertCircle, Sparkles } from 'lucide-react';
 import type { TableEntity, Restaurant, Floor, RestaurantEntity } from '../../types/restaurant';
-import { getTableQrImageBlobApi } from '../../services/tableApi';
+import { useRestaurant } from '../../context/RestaurantContext';
 
 interface QrCodeModalProps {
   table: TableEntity;
@@ -18,6 +18,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
   isOpen,
   onClose,
 }) => {
+  const { getTableQrBlob } = useRestaurant();
   const [copied, setCopied] = useState(false);
   const [qrImageUrl, setQrImageUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -32,7 +33,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
       setError(null);
       setQrImageUrl(null);
 
-      getTableQrImageBlobApi(table.id)
+      getTableQrBlob(table.id)
         .then((blob) => {
           if (!isCancelled) {
             objectUrl = URL.createObjectURL(blob);
@@ -55,7 +56,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [isOpen, table?.id]);
+  }, [isOpen, table?.id, getTableQrBlob]);
 
   if (!isOpen) return null;
 

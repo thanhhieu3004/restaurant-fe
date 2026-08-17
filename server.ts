@@ -163,7 +163,7 @@ async function startServer() {
         signal: controller.signal,
       };
 
-      if (["POST", "PUT", "PATCH"].includes(req.method) && req.body && Object.keys(req.body).length > 0) {
+      if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.body && (Array.isArray(req.body) ? req.body.length > 0 : Object.keys(req.body).length > 0)) {
         options.body = JSON.stringify(req.body);
       }
 
@@ -352,18 +352,23 @@ async function startServer() {
     }
   });
 
-  // 2. GET /restaurant/api/table/:id & /api/table/:id (getById)
+  // 2. POST /restaurant/api/table/reserve & /api/table/reserve (reserveTable)
+  app.post(["/restaurant/api/table/reserve", "/api/table/reserve"], async (req, res) => {
+    await forwardRestaurantToGateway(req, res, "/restaurant/api/table/reserve");
+  });
+
+  // 3. GET /restaurant/api/table/:id & /api/table/:id (getById)
   app.get(["/restaurant/api/table/:id", "/api/table/:id"], async (req, res) => {
     const id = req.params.id;
     await forwardRestaurantToGateway(req, res, `/restaurant/api/table/${id}`);
   });
 
-  // 3. POST /restaurant/api/table & /api/table (create)
+  // 4. POST /restaurant/api/table & /api/table (create)
   app.post(["/restaurant/api/table", "/api/table"], async (req, res) => {
     await forwardRestaurantToGateway(req, res, "/restaurant/api/table");
   });
 
-  // 4. GET /restaurant/api/table & /api/table (getAll)
+  // 5. GET /restaurant/api/table & /api/table (getAll or findByRestaurantIdAndFloorId)
   app.get(["/restaurant/api/table", "/api/table"], async (req, res) => {
     await forwardRestaurantToGateway(req, res, "/restaurant/api/table");
   });

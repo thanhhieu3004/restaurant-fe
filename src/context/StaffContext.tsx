@@ -43,7 +43,7 @@ const StaffContext = createContext<StaffContextType | undefined>(undefined);
 
 export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [staffs, setStaffs] = useState<Staff[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const [keycloakConfig, setKeycloakConfig] = useState<KeycloakConfig>(() => {
@@ -124,8 +124,15 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActivityLogs((prev) => [newLog, ...prev.slice(0, 49)]);
   };
 
+  const isFetchingRef = React.useRef(false);
+
   // Fetch users from identity API Gateway
+  const realm = keycloakConfig.realm;
   const fetchUsersFromBackend = useCallback(async (): Promise<boolean> => {
+    if (isFetchingRef.current) {
+      return true;
+    }
+    isFetchingRef.current = true;
     setIsLoading(true);
     setError(null);
     try {
@@ -181,7 +188,7 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               : new Date().toISOString(),
             lastLogin: meta.lastLogin || '',
             shift: (meta.shift as StaffShift) || 'Xoay ca',
-            keycloakRealm: keycloakConfig.realm,
+            keycloakRealm: realm,
             keycloakGroups: meta.keycloakGroups || ['/Staff'],
             notes: meta.notes || '',
           };
@@ -190,21 +197,31 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       setStaffs(mappedStaffs);
       setIsLoading(false);
+      isFetchingRef.current = false;
       return true;
     } catch (err: any) {
       console.error('Error fetching staff list from API Gateway:', err);
       setError(err?.message || 'Không thể kết nối đến hệ thống Identity API Gateway');
       setIsLoading(false);
+      isFetchingRef.current = false;
       return false;
     }
-  }, [keycloakConfig.realm]);
+  }, [realm]);
 
-  useEffect(() => {
-    fetchUsersFromBackend();
+  // Sync Users from Keycloak API
+  const syncKeycloakUsers = useCallback(async (): Promise<boolean> => {
+    setKeycloakConfig((prev) => ({ ...prev, connectionStatus: 'connecting' }));
+    const ok = await fetchUsersFromBackend();
+    setKeycloakConfig((prev) => ({
+      ...prev,
+      connectionStatus: ok ? 'connected' : 'disconnected',
+      lastSyncAt: `Đồng bộ lúc ${new Date().toLocaleTimeString('vi-VN')}`,
+    }));
+    return ok;
   }, [fetchUsersFromBackend]);
 
   // Add new staff via POST /identity/api/register
-  const addStaff = async (
+  const addStaff = useCallback(async (
     staffData: Omit<Staff, 'id' | 'createdAt' | 'keycloakRealm' | 'fullName'>,
     password?: string,
     sendEmailRequiredAction = false
@@ -230,7 +247,7 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // Re-sync staff list from API
     await fetchUsersFromBackend();
 
-    const createdStaff = staffs.find((s) => s.username === staffData.username) || {
+    const createdStaff: Staff = {
       id: tempId,
       username: staffData.username,
       email: staffData.email,
@@ -248,7 +265,7 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       createdAt: new Date().toISOString(),
       lastLogin: 'Chưa từng đăng nhập',
       shift: staffData.shift,
-      keycloakRealm: keycloakConfig.realm,
+      keycloakRealm: realm,
       keycloakGroups: ['/Staff'],
       notes: staffData.notes,
     };
@@ -259,97 +276,104 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     addLog(createdStaff.id, `${createdStaff.fullName} (${staffData.role})`, 'Keycloak User Created', logDetail, 'SUCCESS');
 
     return createdStaff;
-  };
+  }, [fetchUsersFromBackend, realm]);
 
   // Update existing staff profile via PUT /identity/api/users/{userId}
-  const updateStaff = async (id: string, staffData: Partial<Staff>) => {
-    const current = staffs.find((s) => s.id === id);
-    const newFirstName = staffData.firstName !== undefined ? staffData.firstName : current?.firstName;
-    const newLastName = staffData.lastName !== undefined ? staffData.lastName : current?.lastName;
-    const newEmail = staffData.email !== undefined ? staffData.email : current?.email;
-    const newEnabled = staffData.enabled !== undefined ? staffData.enabled : current?.enabled;
+  const updateStaff = useCallback(async (id: string, staffData: Partial<Staff>) => {
+    let targetFullName = 'Nhân viên';
 
-    await updateUserApi(id, {
-      email: newEmail,
-      firstName: newFirstName,
-      lastName: newLastName,
-      enabled: newEnabled,
+    setStaffs((prev) => {
+      const current = prev.find((s) => s.id === id);
+      const newFirstName = staffData.firstName !== undefined ? staffData.firstName : current?.firstName;
+      const newLastName = staffData.lastName !== undefined ? staffData.lastName : current?.lastName;
+      const newEmail = staffData.email !== undefined ? staffData.email : current?.email;
+      const newEnabled = staffData.enabled !== undefined ? staffData.enabled : current?.enabled;
+
+      updateUserApi(id, {
+        email: newEmail,
+        firstName: newFirstName,
+        lastName: newLastName,
+        enabled: newEnabled,
+      }).catch((e) => console.error('Failed to update user via API', e));
+
+      saveUiMetaCache(id, {
+        phone: staffData.phone,
+        restaurantId: staffData.restaurantId,
+        restaurantName: staffData.restaurantName,
+        shift: staffData.shift,
+        notes: staffData.notes,
+      });
+
+      targetFullName = `${newLastName || ''} ${newFirstName || ''}`.trim() || current?.username || 'Nhân viên';
+
+      return prev.map((s) => (s.id === id ? { ...s, ...staffData, fullName: targetFullName } : s));
     });
 
-    saveUiMetaCache(id, {
-      phone: staffData.phone,
-      restaurantId: staffData.restaurantId,
-      restaurantName: staffData.restaurantName,
-      shift: staffData.shift,
-      notes: staffData.notes,
-    });
-
-    const newFullName = `${newLastName || ''} ${newFirstName || ''}`.trim() || current?.username || 'Nhân viên';
-
-    setStaffs((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, ...staffData, fullName: newFullName } : s))
-    );
-
-    addLog(id, newFullName, 'Profile Updated', 'Cập nhật thông tin nhân sự thành công qua Identity API', 'SUCCESS');
-  };
+    addLog(id, targetFullName, 'Profile Updated', 'Cập nhật thông tin nhân sự thành công qua Identity API', 'SUCCESS');
+  }, []);
 
   // Delete staff via DELETE /identity/api/users/{userId}
-  const deleteStaff = async (id: string) => {
-    const target = staffs.find((s) => s.id === id);
+  const deleteStaff = useCallback(async (id: string) => {
     await deleteUserApi(id);
 
-    setStaffs((prev) => prev.filter((s) => s.id !== id));
-    addLog(
-      id,
-      target?.fullName || id,
-      'Keycloak User Deleted',
-      `Đã xóa user ${target?.username || id} qua Identity API`,
-      'WARNING'
-    );
-  };
+    setStaffs((prev) => {
+      const target = prev.find((s) => s.id === id);
+      addLog(
+        id,
+        target?.fullName || id,
+        'Keycloak User Deleted',
+        `Đã xóa user ${target?.username || id} qua Identity API`,
+        'WARNING'
+      );
+      return prev.filter((s) => s.id !== id);
+    });
+  }, []);
 
   // Toggle Enabled/Disabled Keycloak user status
-  const toggleStaffStatus = async (id: string) => {
-    const target = staffs.find((s) => s.id === id);
-    if (!target) return;
+  const toggleStaffStatus = useCallback(async (id: string) => {
+    setStaffs((prev) => {
+      const target = prev.find((s) => s.id === id);
+      if (!target) return prev;
 
-    const newStatus = !target.enabled;
-    await updateUserApi(id, {
-      email: target.email,
-      firstName: target.firstName,
-      lastName: target.lastName,
-      enabled: newStatus,
+      const newStatus = !target.enabled;
+      updateUserApi(id, {
+        email: target.email,
+        firstName: target.firstName,
+        lastName: target.lastName,
+        enabled: newStatus,
+      }).catch((e) => console.error('Failed to toggle status via API', e));
+
+      addLog(
+        id,
+        target.fullName,
+        newStatus ? 'Keycloak User Enabled' : 'Keycloak User Disabled',
+        `Chuyển trạng thái user ${target.username} sang ${newStatus ? 'ENABLED' : 'DISABLED'} qua API`,
+        newStatus ? 'SUCCESS' : 'WARNING'
+      );
+
+      return prev.map((s) => (s.id === id ? { ...s, enabled: newStatus } : s));
     });
-
-    setStaffs((prev) => prev.map((s) => (s.id === id ? { ...s, enabled: newStatus } : s)));
-
-    addLog(
-      id,
-      target.fullName,
-      newStatus ? 'Keycloak User Enabled' : 'Keycloak User Disabled',
-      `Chuyển trạng thái user ${target.username} sang ${newStatus ? 'ENABLED' : 'DISABLED'} qua API`,
-      newStatus ? 'SUCCESS' : 'WARNING'
-    );
-  };
+  }, []);
 
   // Change staff Keycloak Role via PUT /identity/api/users/{userId}/roles
-  const updateStaffRole = async (id: string, newRole: KeycloakRole) => {
-    const target = staffs.find((s) => s.id === id);
+  const updateStaffRole = useCallback(async (id: string, newRole: KeycloakRole) => {
     await updateUserRolesApi(id, [newRole]);
 
-    setStaffs((prev) => prev.map((s) => (s.id === id ? { ...s, role: newRole } : s)));
-
-    addLog(
-      id,
-      target?.fullName || id,
-      'Keycloak Role Mapped',
-      `Cập nhật role Keycloak của user [${target?.username}] thành [${newRole}] qua API`,
-      'SUCCESS'
-    );
-  };
+    setStaffs((prev) => {
+      const target = prev.find((s) => s.id === id);
+      addLog(
+        id,
+        target?.fullName || id,
+        'Keycloak Role Mapped',
+        `Cập nhật role Keycloak của user [${target?.username}] thành [${newRole}] qua API`,
+        'SUCCESS'
+      );
+      return prev.map((s) => (s.id === id ? { ...s, role: newRole } : s));
+    });
+  }, []);
 
   // Reset password via PUT /identity/api/users/{userId}/password?newPassword=...
-  const resetPassword = async (
+  const resetPassword = useCallback(async (
     id: string,
     newPassword?: string,
     sendEmailAction = false
@@ -396,35 +420,23 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         message: err?.message || 'Cập nhật mật khẩu thất bại',
       };
     }
-  };
+  }, [staffs]);
 
   // Update Keycloak Server Configuration
-  const updateKeycloakConfig = (config: Partial<KeycloakConfig>) => {
+  const updateKeycloakConfig = useCallback((config: Partial<KeycloakConfig>) => {
     setKeycloakConfig((prev) => ({
       ...prev,
       ...config,
       connectionStatus: 'connected',
       lastSyncAt: `Vừa cập nhật (${new Date().toLocaleTimeString('vi-VN')})`,
     }));
-  };
+  }, []);
 
-  // Sync Users from Keycloak API
-  const syncKeycloakUsers = async (): Promise<boolean> => {
-    setKeycloakConfig((prev) => ({ ...prev, connectionStatus: 'connecting' }));
-    const ok = await fetchUsersFromBackend();
-    setKeycloakConfig((prev) => ({
-      ...prev,
-      connectionStatus: ok ? 'connected' : 'disconnected',
-      lastSyncAt: `Đồng bộ lúc ${new Date().toLocaleTimeString('vi-VN')}`,
-    }));
-    return ok;
-  };
-
-  const resetToDefaultData = () => {
+  const resetToDefaultData = useCallback(() => {
     setStaffs([]);
     setError(null);
     fetchUsersFromBackend();
-  };
+  }, [fetchUsersFromBackend]);
 
   return (
     <StaffContext.Provider

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   Search,
@@ -42,6 +42,11 @@ export const CustomerList: React.FC = () => {
     blockCustomer,
     unblockCustomer,
   } = useCustomer();
+
+  useEffect(() => {
+    refreshCustomers();
+  }, [refreshCustomers]);
+
   const { orders } = useOrder();
   const { reservations } = useReservation();
 

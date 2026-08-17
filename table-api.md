@@ -6,7 +6,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -37,17 +39,18 @@ dưới đây là api restaurant service đằng sau api_gateway ở backend:
 @RestController
 @RequestMapping("/api/table")
 @RequiredArgsConstructor
-@Slf4j
 public class TableController {
     private final TableService tableService;
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<TableEntity>>> getAll() {
-        List<TableEntity> list = tableService.getAll();
-        log.info("Lấy danh sách bàn thành công");
+    public ResponseEntity<ApiResponse<List<TableEntity>>> findByRestaurantIdAndFloorId(
+        @RequestParam("restaurantId") Long restaurantId,
+        @RequestParam("floorId") Long floorId
+    ) {
+        List<TableEntity> list = tableService.findByRestaurantIdAndFloorId(restaurantId, floorId);
         return ResponseEntity.ok(ApiResponse.<List<TableEntity>>builder()
                 .body(list)
-                .message("Lấy danh sách bàn thành công")
+                .message("Lấy danh sách bàn theo nhà hàng và lầu thành công")
                 .build());
     }
 
@@ -76,18 +79,20 @@ public class TableController {
     }
 
     @PostMapping("/reserve")
-    public ResponseEntity<ApiResponse<Boolean>> reserveTable(@RequestBody ReserveRequest request) {
+    public ResponseEntity<?> reserveTable(@RequestBody ReserveRequest request) {
         try {
             tableService.reserveTable(request);
-            return ResponseEntity.ok(ApiResponse.<Boolean>builder()
-                    .body(true)
-                    .message("Đặt bàn thành công")
-                    .build());
+            ApiResponse<?> apiResponse = ApiResponse.builder()
+                                    .body(null)
+                                    .message("Đặt bàn thành công")
+                                    .build();
+            return ResponseEntity.ok(apiResponse);
         } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ApiResponse.<Boolean>builder()
-                                                                    .message(e.getMessage())
-                                                                    .body(false)
-                                                                    .build());
+            ApiResponse<?> apiResponse = ApiResponse.builder()
+                                    .body(null)
+                                    .message(e.getMessage())
+                                    .build();
+            return ResponseEntity.badRequest().body(apiResponse);
         }
     }
 
@@ -111,6 +116,15 @@ public class TableController {
                                                 .build();
             return ResponseEntity.badRequest().body(apiResponse);   
         }
+    }
+
+    @GetMapping("/all")
+    public ResponseEntity<ApiResponse<List<TableEntity>>> findAll() {
+        List<TableEntity> list = tableService.findAll();
+        return ResponseEntity.ok(ApiResponse.<List<TableEntity>>builder()
+                .body(list)
+                .message("Lấy danh sách tất cả bàn thành công công")
+                .build());
     }
 }
 

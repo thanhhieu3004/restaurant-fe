@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Table2, Layers, Users, Calendar, Clock, QrCode, AlertCircle, RefreshCw } from 'lucide-react';
 import type { TableEntity, Restaurant, Floor, RestaurantEntity } from '../../types/restaurant';
-import { getTableByIdApi } from '../../services/tableApi';
+import { useRestaurant } from '../../context/RestaurantContext';
 
 interface TableDetailModalProps {
   tableId: number;
@@ -20,6 +20,7 @@ export const TableDetailModal: React.FC<TableDetailModalProps> = ({
   onClose,
   onOpenQr,
 }) => {
+  const { getTableById } = useRestaurant();
   const [table, setTable] = useState<TableEntity | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -31,10 +32,10 @@ export const TableDetailModal: React.FC<TableDetailModalProps> = ({
       setIsLoading(true);
       setError(null);
 
-      getTableByIdApi(tableId)
-        .then((res) => {
+      getTableById(tableId)
+        .then((data) => {
           if (!isCancelled) {
-            setTable(res.body);
+            setTable(data);
             setIsLoading(false);
           }
         })
@@ -50,7 +51,7 @@ export const TableDetailModal: React.FC<TableDetailModalProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [isOpen, tableId]);
+  }, [isOpen, tableId, getTableById]);
 
   if (!isOpen) return null;
 

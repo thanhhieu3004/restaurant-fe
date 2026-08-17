@@ -17,8 +17,8 @@ export interface FloorEntity {
   index: number;
   name?: string;
   status: FloorStatus;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 const TOKEN_STORAGE_KEY = 'restaurant_os_auth_token';
@@ -39,33 +39,6 @@ function getAuthHeaders(): HeadersInit {
   }
 
   return headers;
-}
-
-/**
- * GET /restaurant/api/floor/restaurant?restaurantId={restaurantId}
- * Maps to findByRestaurantId(@RequestParam Long restaurantId) in FloorController behind API Gateway (floor-api.md)
- */
-export async function getFloorsByRestaurantApi(
-  restaurantId: number
-): Promise<ApiResponse<FloorEntity[]>> {
-  const response = await fetchWithAuth(`/restaurant/api/floor/restaurant?restaurantId=${encodeURIComponent(restaurantId)}`, {
-    method: 'GET',
-    headers: getAuthHeaders(),
-  });
-
-  const contentType = response.headers.get('content-type');
-  let data: any = null;
-  if (contentType && contentType.includes('application/json')) {
-    data = await response.json();
-  }
-
-  if (!response.ok) {
-    const errorMessage =
-      data?.message || `Lỗi máy chủ (${response.status}) khi lấy danh sách lầu của nhà hàng #${restaurantId}.`;
-    throw new Error(errorMessage);
-  }
-
-  return data as ApiResponse<FloorEntity[]>;
 }
 
 /**
@@ -94,8 +67,38 @@ export async function getAllFloorsApi(): Promise<ApiResponse<FloorEntity[]>> {
 }
 
 /**
+ * GET /restaurant/api/floor/restaurant?restaurantId={restaurantId}
+ * Maps to findByRestaurantId() in FloorController behind API Gateway (floor-api.md)
+ */
+export async function getFloorsByRestaurantIdApi(
+  restaurantId: number
+): Promise<ApiResponse<FloorEntity[]>> {
+  const response = await fetchWithAuth(
+    `/restaurant/api/floor/restaurant?restaurantId=${restaurantId}`,
+    {
+      method: 'GET',
+      headers: getAuthHeaders(),
+    }
+  );
+
+  const contentType = response.headers.get('content-type');
+  let data: any = null;
+  if (contentType && contentType.includes('application/json')) {
+    data = await response.json();
+  }
+
+  if (!response.ok) {
+    const errorMessage =
+      data?.message || `Lỗi máy chủ (${response.status}) khi lấy danh sách lầu của nhà hàng #${restaurantId}.`;
+    throw new Error(errorMessage);
+  }
+
+  return data as ApiResponse<FloorEntity[]>;
+}
+
+/**
  * POST /restaurant/api/floor
- * Maps to createFloor(@RequestBody FloorCreateRequest request) in FloorController behind API Gateway
+ * Maps to create() in FloorController with FloorCreateRequest body (floor-api.md)
  */
 export async function createFloorApi(
   request: FloorCreateRequest
@@ -103,10 +106,7 @@ export async function createFloorApi(
   const response = await fetchWithAuth('/restaurant/api/floor', {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify({
-      index: Number(request.index),
-      restaurantId: Number(request.restaurantId),
-    }),
+    body: JSON.stringify(request),
   });
 
   const contentType = response.headers.get('content-type');
@@ -126,14 +126,14 @@ export async function createFloorApi(
 
 /**
  * DELETE /restaurant/api/floor?restaurantId={restaurantId}&floorId={floorId}
- * Maps to delete(@RequestParam Long restaurantId, @RequestParam Long floorId) in FloorController behind API Gateway
+ * Maps to delete() in FloorController (floor-api.md)
  */
 export async function deleteFloorApi(
   restaurantId: number,
   floorId: number
-): Promise<ApiResponse<null>> {
+): Promise<ApiResponse<FloorEntity | null>> {
   const response = await fetchWithAuth(
-    `/restaurant/api/floor?restaurantId=${encodeURIComponent(restaurantId)}&floorId=${encodeURIComponent(floorId)}`,
+    `/restaurant/api/floor?restaurantId=${restaurantId}&floorId=${floorId}`,
     {
       method: 'DELETE',
       headers: getAuthHeaders(),
@@ -148,9 +148,42 @@ export async function deleteFloorApi(
 
   if (!response.ok) {
     const errorMessage =
-      data?.message || `Lỗi máy chủ (${response.status}) khi xóa lầu ID #${floorId} của nhà hàng #${restaurantId}.`;
+      data?.message || `Lỗi máy chủ (${response.status}) khi xóa lầu.`;
+    throw new Error(errorMessage);
+  }
+
+  return data as ApiResponse<FloorEntity | null>;
+}
+
+/**
+ * POST /restaurant/api/floor/active?restaurantId={restaurantId}&floorId={floorId}
+ * Maps to active() in FloorController (floor-api.md)
+ */
+export async function activeFloorApi(
+  restaurantId: number,
+  floorId: number
+): Promise<ApiResponse<null>> {
+  const response = await fetchWithAuth(
+    `/restaurant/api/floor/active?restaurantId=${restaurantId}&floorId=${floorId}`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    }
+  );
+
+  const contentType = response.headers.get('content-type');
+  let data: any = null;
+  if (contentType && contentType.includes('application/json')) {
+    data = await response.json();
+  }
+
+  if (!response.ok) {
+    const errorMessage =
+      data?.message || `Lỗi máy chủ (${response.status}) khi kích hoạt lầu.`;
     throw new Error(errorMessage);
   }
 
   return data as ApiResponse<null>;
 }
+
+

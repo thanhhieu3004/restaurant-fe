@@ -34,9 +34,18 @@ export const KitchenView: React.FC = () => {
     refreshFoodOrdersByRestaurant,
   } = useOrder();
 
-  const { restaurants, selectedRestaurantId, setSelectedRestaurantId, floors } = useRestaurant();
+  const { restaurants, selectedRestaurantId, setSelectedRestaurantId, floors, refreshRestaurants, refreshFloors } = useRestaurant();
 
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (restaurants.length === 0) {
+      refreshRestaurants();
+    }
+    if (floors.length === 0) {
+      refreshFloors();
+    }
+  }, [refreshRestaurants, refreshFloors, restaurants.length, floors.length]);
 
   useEffect(() => {
     if (selectedRestaurantId) {

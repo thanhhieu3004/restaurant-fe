@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Layers,
   Plus,
@@ -35,7 +35,15 @@ export const FloorList: React.FC = () => {
     apiError,
     clearApiNotice,
     clearApiError,
+    refreshRestaurants,
   } = useRestaurant();
+
+  useEffect(() => {
+    refreshFloors();
+    if (restaurants.length === 0) {
+      refreshRestaurants();
+    }
+  }, [refreshFloors, refreshRestaurants, restaurants.length]);
 
   const currentRestaurant =
     restaurants.find((r) => r.id === selectedRestaurantId) || restaurants[0];
@@ -43,6 +51,17 @@ export const FloorList: React.FC = () => {
   const currentFloors = currentRestaurant
     ? getFloorsByRestaurant(currentRestaurant.id)
     : [];
+
+  // Filter state
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+
+  const filteredFloors = currentFloors.filter((fl) => {
+    if (statusFilter === 'ALL') return true;
+    return (fl.status || 'ACTIVE').toUpperCase() === statusFilter;
+  });
+
+  const activeCount = currentFloors.filter((f) => (f.status || 'ACTIVE').toUpperCase() === 'ACTIVE').length;
+  const inactiveCount = currentFloors.filter((f) => (f.status || 'ACTIVE').toUpperCase() === 'INACTIVE').length;
 
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -240,6 +259,51 @@ export const FloorList: React.FC = () => {
         </div>
       </div>
 
+      {/* Status Filter Bar */}
+      <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ALL')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              statusFilter === 'ALL'
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            Tất cả ({currentFloors.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ACTIVE')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              statusFilter === 'ACTIVE'
+                ? 'bg-emerald-600 text-white shadow-2xs'
+                : 'bg-white border border-slate-200 text-emerald-700 hover:bg-emerald-50'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Hoạt động ({activeCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('INACTIVE')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              statusFilter === 'INACTIVE'
+                ? 'bg-rose-600 text-white shadow-2xs'
+                : 'bg-white border border-slate-200 text-rose-700 hover:bg-rose-50'
+            }`}
+          >
+            <XCircle className="w-3.5 h-3.5" />
+            <span>Ngưng hoạt động ({inactiveCount})</span>
+          </button>
+        </div>
+
+        <p className="text-xs text-slate-400 font-medium hidden sm:block">
+          Hiển thị {filteredFloors.length} / {currentFloors.length} tầng
+        </p>
+      </div>
+
       {/* Loading state indicator */}
       {isFloorsLoading && (
         <div className="p-4 bg-indigo-50 border border-indigo-100 rounded-xl flex items-center justify-center gap-2 text-indigo-700 text-xs font-semibold">
@@ -250,7 +314,7 @@ export const FloorList: React.FC = () => {
 
       {/* Floors List Card Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {currentFloors.map((fl) => {
+        {filteredFloors.map((fl) => {
           const floorTables = getTablesByFloor(fl.id);
           const totalCapacity = floorTables.reduce((acc, t) => acc + (t.maxPerson || 0), 0);
           const statusObj = getStatusBadge(fl.status);
@@ -364,21 +428,37 @@ export const FloorList: React.FC = () => {
         })}
       </div>
 
-      {currentFloors.length === 0 && !isFloorsLoading && (
+      {filteredFloors.length === 0 && !isFloorsLoading && (
         <div className="text-center py-14 bg-white rounded-2xl border border-dashed border-slate-300">
           <Layers className="w-12 h-12 text-slate-300 mx-auto mb-2" />
-          <p className="text-sm font-bold text-slate-700">Chưa có tầng nào tại chi nhánh này</p>
-          <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-            Chi nhánh {currentRestaurant?.name || ''} chưa có dữ liệu tầng. Hãy thêm tầng đầu tiên để bắt đầu quản lý bàn ăn.
+          <p className="text-sm font-bold text-slate-700">
+            {currentFloors.length === 0
+              ? 'Chưa có tầng nào tại chi nhánh này'
+              : 'Không tìm thấy tầng nào theo bộ lọc'}
           </p>
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Thêm tầng ngay</span>
-          </button>
+          <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+            {currentFloors.length === 0
+              ? `Chi nhánh ${currentRestaurant?.name || ''} chưa có dữ liệu tầng. Hãy thêm tầng đầu tiên để bắt đầu quản lý bàn ăn.`
+              : `Không có tầng nào phù hợp với bộ lọc trạng thái "${statusFilter}".`}
+          </p>
+          {currentFloors.length === 0 ? (
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm tầng ngay</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setStatusFilter('ALL')}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs shadow-2xs cursor-pointer"
+            >
+              <span>Xem tất cả tầng</span>
+            </button>
+          )}
         </div>
       )}
 

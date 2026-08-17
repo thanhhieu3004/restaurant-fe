@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Users,
   UserPlus,
@@ -44,7 +44,18 @@ export const StaffList: React.FC = () => {
     syncKeycloakUsers,
   } = useStaff();
 
-  const { restaurants } = useRestaurant();
+  const { restaurants, refreshRestaurants } = useRestaurant();
+  const hasInitializedRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasInitializedRef.current) {
+      hasInitializedRef.current = true;
+      syncKeycloakUsers();
+      if (restaurants.length === 0) {
+        refreshRestaurants();
+      }
+    }
+  }, [syncKeycloakUsers, refreshRestaurants, restaurants.length]);
 
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
