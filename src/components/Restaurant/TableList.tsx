@@ -14,14 +14,15 @@ import {
   RefreshCw,
   AlertCircle,
   CheckCircle2,
-  Calendar,
+  Edit,
+  Sparkles,
+  Lock,
 } from 'lucide-react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import type { TableEntity, TableStatus } from '../../types/restaurant';
 import { QrCodeModal } from './QrCodeModal';
 import { TableDetailModal } from './TableDetailModal';
-import { TableReserveModal } from './TableReserveModal';
-import { QrCodeLookupModal } from './QrCodeLookupModal';
+import { EditTableModal } from './EditTableModal';
 
 export const TableList: React.FC = () => {
   const {
@@ -39,6 +40,8 @@ export const TableList: React.FC = () => {
     refreshFloors,
     refreshRestaurants,
     createTable,
+    emptyTable,
+    blockTable,
     getFloorsByRestaurant,
     getTablesByRestaurant,
   } = useRestaurant();
@@ -70,24 +73,46 @@ export const TableList: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [selectedDetailTableId, setSelectedDetailTableId] = useState<number | null>(null);
   const [selectedQrTable, setSelectedQrTable] = useState<TableEntity | null>(null);
-  const [selectedReserveTable, setSelectedReserveTable] = useState<TableEntity | null>(null);
-  const [isQrLookupOpen, setIsQrLookupOpen] = useState(false);
+  const [editingTable, setEditingTable] = useState<TableEntity | null>(null);
 
-  // Form State for Creating Table (POST /restaurant/api/table)
+  // Form State for Creating Table matching CreateRequest in table-api.md:
+  // { floorId: Long, restaurantId: Long, index: int, qrCode: String, maxPerson: int }
   const [formFloorId, setFormFloorId] = useState<number>(0);
-  const [formTableNumber, setFormTableNumber] = useState<string>('');
-  const [formCapacity, setFormCapacity] = useState<number>(4);
+  const [formRestaurantId, setFormRestaurantId] = useState<number>(0);
+  const [formIndex, setFormIndex] = useState<number>(1);
+  const [formMaxPerson, setFormMaxPerson] = useState<number>(4);
   const [formQrCode, setFormQrCode] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Helper to auto-generate standard QR code string
+  const generateAutoQrCode = (floorId: number, index: number) => {
+    return `TABLE-${floorId || 1}-${index || 1}`;
+  };
+
+  // Quick empty & block handlers calling backend API
+  const handleQuickEmpty = async (tbl: TableEntity) => {
+    const resId = tbl.restaurantId || selectedRestaurantId || 1;
+    await emptyTable(resId, tbl.floorId, tbl.id);
+  };
+
+  const handleQuickBlock = async (tbl: TableEntity) => {
+    await blockTable(tbl.id);
+  };
+
   const handleOpenAddModal = () => {
-    const defaultFloorId = currentFloors[0]?.id || (floors[0]?.id ?? 0);
-    const existingCount = currentTables.length + 1;
+    const resId = currentRestaurant?.id || selectedRestaurantId || (restaurants[0]?.id ?? 1);
+    const availableFloors = currentFloors.length > 0 ? currentFloors : getFloorsByRestaurant(resId);
+    const defaultFloorId = availableFloors[0]?.id || (floors[0]?.id ?? 0);
+    
+    const floorTables = tables.filter((t) => t.floorId === defaultFloorId);
+    const nextIndex = floorTables.length > 0 ? Math.max(...floorTables.map((t) => t.index || 0)) + 1 : 1;
+
+    setFormRestaurantId(resId);
     setFormFloorId(defaultFloorId);
-    setFormTableNumber(`B${existingCount < 10 ? '0' + existingCount : existingCount}`);
-    setFormCapacity(4);
-    setFormQrCode('');
+    setFormIndex(nextIndex);
+    setFormMaxPerson(4);
+    setFormQrCode(generateAutoQrCode(defaultFloorId, nextIndex));
     setFormError(null);
     setIsAddModalOpen(true);
   };
@@ -95,15 +120,19 @@ export const TableList: React.FC = () => {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formFloorId) {
-      setFormError('Vui lòng chọn tầng cho bàn');
+      setFormError('Vui lòng chọn tầng (floorId)');
       return;
     }
-    if (!formTableNumber.trim()) {
-      setFormError('Vui lòng nhập số bàn (tableNumber)');
+    if (!formRestaurantId) {
+      setFormError('Vui lòng chọn nhà hàng (restaurantId)');
       return;
     }
-    if (!formCapacity || formCapacity < 1) {
-      setFormError('Sức chứa tối thiểu 1 người');
+    if (!formIndex || formIndex < 1) {
+      setFormError('Chỉ số bàn (index) phải >= 1');
+      return;
+    }
+    if (!formMaxPerson || formMaxPerson < 1) {
+      setFormError('Sức chứa (maxPerson) tối thiểu 1 người');
       return;
     }
 
@@ -112,9 +141,11 @@ export const TableList: React.FC = () => {
 
     const result = await createTable({
       floorId: formFloorId,
-      tableNumber: formTableNumber.trim(),
-      capacity: formCapacity,
+      restaurantId: formRestaurantId,
+      index: formIndex,
       qrCode: formQrCode.trim() ? formQrCode.trim() : undefined,
+      maxPerson: formMaxPerson,
+      tableNumber: `B${formIndex < 10 ? '0' + formIndex : formIndex}`,
     });
 
     setIsSubmitting(false);
@@ -131,8 +162,11 @@ export const TableList: React.FC = () => {
     const matchesFloor =
       selectedFloorFilter === 'ALL' || tbl.floorId === selectedFloorFilter;
     const matchesStatus = statusFilter === 'ALL' || tbl.status === statusFilter;
+    const tableIdentifier = tbl.index !== undefined ? `Bàn ${tbl.index}` : (tbl.tableNumber || `Bàn ${tbl.id}`);
     const matchesSearch =
-      tbl.tableNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      tableIdentifier.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      String(tbl.index ?? '').includes(searchQuery) ||
+      (tbl.tableNumber && tbl.tableNumber.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (tbl.qrCode && tbl.qrCode.toLowerCase().includes(searchQuery.toLowerCase()));
 
     return matchesFloor && matchesStatus && matchesSearch;
@@ -258,20 +292,10 @@ export const TableList: React.FC = () => {
             onClick={() => refreshTables()}
             disabled={isTablesLoading}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs transition-all shadow-2xs cursor-pointer shrink-0 disabled:opacity-50"
-            title="Làm mới danh sách bàn từ máy chủ"
+            title="Làm mới danh sách bàn từ máy chủ (GET /restaurant/api/table/all)"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isTablesLoading ? 'animate-spin text-blue-600' : 'text-slate-500'}`} />
             <span>Làm mới</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsQrLookupOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs transition-all shadow-2xs cursor-pointer shrink-0"
-            title="Tra cứu bàn theo mã QR (GET /restaurant/api/table/qrCode/{qrCode})"
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>Tra cứu QR</span>
           </button>
 
           <button
@@ -402,7 +426,7 @@ export const TableList: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-xl font-black text-slate-900 tracking-tight">
-                      {tbl.tableNumber}
+                      {tbl.index !== undefined ? `Bàn ${tbl.index}` : (tbl.tableNumber || `Bàn #${tbl.id}`)}
                     </span>
                     <p className="text-[10px] text-slate-400 font-semibold truncate">
                       {tableFloorObj?.name || `Tầng #${tbl.floorId}`}
@@ -443,7 +467,7 @@ export const TableList: React.FC = () => {
                   </button>
                 </div>
 
-                {/* QR & Reserve Action buttons */}
+                {/* QR & Edit Action buttons */}
                 <div className="pt-1 flex items-center gap-1.5">
                   <button
                     type="button"
@@ -456,12 +480,37 @@ export const TableList: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setSelectedReserveTable(tbl)}
-                    className="flex-1 py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                    title="Đặt bàn trước (POST /restaurant/api/table/reserve)"
+                    onClick={() => setEditingTable(tbl)}
+                    className="flex-1 py-1.5 px-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                    title="Cập nhật thông tin bàn (PUT /restaurant/api/table)"
                   >
-                    <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Đặt bàn</span>
+                    <Edit className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Sửa bàn</span>
+                  </button>
+                </div>
+
+                {/* Empty & Block Quick API Action buttons */}
+                <div className="pt-1 flex items-center gap-1.5 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => handleQuickEmpty(tbl)}
+                    disabled={tbl.status === 'EMPTY'}
+                    className="flex-1 py-1 px-1.5 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 text-emerald-800 border border-emerald-200 rounded-lg text-[10px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                    title="Trở về trạng thái trống (POST /restaurant/api/table/empty)"
+                  >
+                    <Sparkles className="w-3 h-3 text-emerald-600" />
+                    <span>Làm trống</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleQuickBlock(tbl)}
+                    disabled={tbl.status === 'BLOCKED'}
+                    className="flex-1 py-1 px-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 border border-slate-300 rounded-lg text-[10px] font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed"
+                    title="Khóa bàn (POST /restaurant/api/table/block)"
+                  >
+                    <Lock className="w-3 h-3 text-slate-600" />
+                    <span>Khóa bàn</span>
                   </button>
                 </div>
               </div>
@@ -491,7 +540,7 @@ export const TableList: React.FC = () => {
                   return (
                     <tr key={tbl.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3.5 px-4 font-bold text-slate-900">
-                        {tbl.tableNumber}
+                        {tbl.index !== undefined ? `Bàn ${tbl.index}` : (tbl.tableNumber || `Bàn #${tbl.id}`)}
                         <span className="text-[10px] text-slate-400 font-normal ml-1.5">(ID #{tbl.id})</span>
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 font-medium">
@@ -513,7 +562,7 @@ export const TableList: React.FC = () => {
                         {tbl.qrCode || `table-${tbl.floorId}-${tbl.tableNumber}`}
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             type="button"
                             onClick={() => setSelectedDetailTableId(tbl.id)}
@@ -532,13 +581,37 @@ export const TableList: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setSelectedReserveTable(tbl)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 font-semibold text-[11px] transition-colors cursor-pointer"
-                            title="Đặt bàn trước"
+                            onClick={() => setEditingTable(tbl)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200 font-semibold text-[11px] transition-colors cursor-pointer"
+                            title="Cập nhật thông tin bàn (PUT /restaurant/api/table)"
                           >
-                            <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                            <span>Đặt bàn</span>
+                            <Edit className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Sửa</span>
                           </button>
+
+                          {tbl.status !== 'EMPTY' && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickEmpty(tbl)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 font-semibold text-[11px] transition-colors cursor-pointer"
+                              title="Làm trống bàn (POST /restaurant/api/table/empty)"
+                            >
+                              <Sparkles className="w-3 h-3 text-emerald-600" />
+                              <span>Trống</span>
+                            </button>
+                          )}
+
+                          {tbl.status !== 'BLOCKED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickBlock(tbl)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 font-semibold text-[11px] transition-colors cursor-pointer"
+                              title="Khóa bàn (POST /restaurant/api/table/block)"
+                            >
+                              <Lock className="w-3 h-3 text-slate-600" />
+                              <span>Khóa</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -588,67 +661,133 @@ export const TableList: React.FC = () => {
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Thuộc tầng / khu vực (floorId) *
-                </label>
-                <select
-                  value={formFloorId}
-                  onChange={(e) => setFormFloorId(Number(e.target.value))}
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
-                >
-                  {floors.map((fl) => (
-                    <option key={fl.id} value={fl.id}>
-                      {fl.name || `Tầng ${fl.index}`} (Floor ID #{fl.id})
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nhà hàng (restaurantId) *
+                  </label>
+                  <select
+                    value={formRestaurantId}
+                    onChange={(e) => {
+                      const newResId = Number(e.target.value);
+                      setFormRestaurantId(newResId);
+                      const branchFloors = getFloorsByRestaurant(newResId);
+                      const newFloorId = branchFloors.length > 0 ? branchFloors[0].id : 0;
+                      setFormFloorId(newFloorId);
+
+                      const floorTables = tables.filter((t) => t.floorId === newFloorId);
+                      const nextIndex = floorTables.length > 0 ? Math.max(...floorTables.map((t) => t.index || 0)) + 1 : 1;
+                      setFormIndex(nextIndex);
+                      setFormQrCode(generateAutoQrCode(newFloorId, nextIndex));
+                    }}
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    {restaurants.map((res) => (
+                      <option key={res.id} value={res.id}>
+                        {res.name} (#{res.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Tầng / Khu vực (floorId) *
+                  </label>
+                  <select
+                    value={formFloorId}
+                    onChange={(e) => {
+                      const newFloorId = Number(e.target.value);
+                      setFormFloorId(newFloorId);
+
+                      const floorTables = tables.filter((t) => t.floorId === newFloorId);
+                      const nextIndex = floorTables.length > 0 ? Math.max(...floorTables.map((t) => t.index || 0)) + 1 : 1;
+                      setFormIndex(nextIndex);
+                      setFormQrCode(generateAutoQrCode(newFloorId, nextIndex));
+                    }}
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    {getFloorsByRestaurant(formRestaurantId).map((fl) => (
+                      <option key={fl.id} value={fl.id}>
+                        {fl.name || `Tầng ${fl.index}`} (Floor ID #{fl.id})
+                      </option>
+                    ))}
+                    {getFloorsByRestaurant(formRestaurantId).length === 0 && (
+                      <option value={0}>-- Chưa có tầng nào --</option>
+                    )}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Số bàn (tableNumber) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ví dụ: T1-01, B01, VIP-01"
-                    value={formTableNumber}
-                    onChange={(e) => setFormTableNumber(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Chỉ số bàn (index) *
+                    </label>
+                    <span className="text-[10px] text-blue-700 font-semibold bg-blue-50 px-2 py-0.5 rounded-md flex items-center gap-1 border border-blue-200">
+                      <Lock className="w-3 h-3 text-blue-600" />
+                      Tự động tăng
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      readOnly
+                      disabled
+                      value={formIndex}
+                      className="w-full px-3.5 py-2 bg-slate-100 border border-slate-300 rounded-xl text-xs font-bold text-slate-600 cursor-not-allowed select-none"
+                    />
+                    <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1 flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                    <span>Tự động tăng theo thứ tự bàn trên tầng này (không thể chỉnh sửa).</span>
+                  </p>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Sức chứa (capacity) *
+                    Sức chứa (maxPerson) *
                   </label>
                   <input
                     type="number"
                     min="1"
-                    max="50"
+                    max="100"
                     required
-                    value={formCapacity}
-                    onChange={(e) => setFormCapacity(parseInt(e.target.value, 10) || 1)}
+                    value={formMaxPerson}
+                    onChange={(e) => setFormMaxPerson(parseInt(e.target.value, 10) || 1)}
                     className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none"
                   />
+                  <p className="text-[10px] text-slate-400 mt-1">Số khách tối đa</p>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Mã QR code tùy chỉnh (Tùy chọn)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Mã QR code (qrCode - Tự động điền)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setFormQrCode(generateAutoQrCode(formFloorId, formIndex))}
+                    className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold cursor-pointer inline-flex items-center gap-1"
+                    title="Khôi phục mã QR tự động theo Tầng & Số bàn"
+                  >
+                    <Sparkles className="w-3 h-3 text-blue-500" />
+                    <span>Tạo tự động</span>
+                  </button>
+                </div>
                 <input
                   type="text"
-                  placeholder="Để trống hệ thống sẽ tự sinh (ví dụ: table-1-01)"
+                  placeholder="Ví dụ: TABLE-1-5"
                   value={formQrCode}
                   onChange={(e) => setFormQrCode(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none placeholder-slate-400"
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none placeholder-slate-400"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Mã QR được dùng cho khách hàng quét bàn để tự động mở menu đặt món.
+                <p className="text-[10px] text-emerald-600 font-semibold mt-1 flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-emerald-500 shrink-0" />
+                  <span>Đã tự động điền mã QR định danh bàn. Bạn có thể chỉnh sửa nếu cần.</span>
                 </p>
               </div>
 
@@ -690,7 +829,7 @@ export const TableList: React.FC = () => {
         />
       )}
 
-      {/* QR Code Modal Display (GET /restaurant/api/table/qr/{tableId}) */}
+      {/* QR Code Modal Display (Frontend Generated QR) */}
       {selectedQrTable && (
         <QrCodeModal
           table={selectedQrTable}
@@ -701,29 +840,18 @@ export const TableList: React.FC = () => {
         />
       )}
 
-      {/* Table Reserve Modal (POST /restaurant/api/table/reserve) */}
-      {selectedReserveTable && (
-        <TableReserveModal
-          table={selectedReserveTable}
-          restaurant={currentRestaurant}
-          floor={floors.find((f) => f.id === selectedReserveTable.floorId)}
-          isOpen={!!selectedReserveTable}
-          onClose={() => setSelectedReserveTable(null)}
+      {/* Edit Table Modal (PUT /restaurant/api/table) */}
+      {editingTable && (
+        <EditTableModal
+          table={editingTable}
+          floors={currentFloors.length > 0 ? currentFloors : floors}
+          isOpen={!!editingTable}
+          onClose={() => setEditingTable(null)}
           onSuccess={() => {
             refreshTables();
           }}
         />
       )}
-
-      {/* QR Code Lookup Modal (GET /restaurant/api/table/qrCode/{qrCode}) */}
-      <QrCodeLookupModal
-        isOpen={isQrLookupOpen}
-        onClose={() => setIsQrLookupOpen(false)}
-        onSelectTable={(tableDto) => {
-          setIsQrLookupOpen(false);
-          setSelectedDetailTableId(tableDto.id);
-        }}
-      />
     </div>
   );
 };

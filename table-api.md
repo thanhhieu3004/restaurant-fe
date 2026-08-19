@@ -96,26 +96,13 @@ public class TableController {
         }
     }
 
-    @GetMapping("/qrCode/{qrCode}")
+    @GetMapping("/qrCode/{qrCode}") // hiển thị thông tin bàn ở khách hàng
     public ResponseEntity<?> findByQrCode(@PathVariable String qrCode){
         ApiResponse<TableDto> apiResponse = ApiResponse.<TableDto>builder() 
                                             .body(tableService.findByQrCode(qrCode))
                                             .message("Lấy thông tin bàn thành công")
                                             .build();
         return ResponseEntity.ok(apiResponse);
-    }
-
-    @GetMapping("/qr/{tableId}")
-    public ResponseEntity<?> generateTableQr(@PathVariable Long tableId){
-        try {
-            return ResponseEntity.ok().contentType(MediaType.IMAGE_PNG).body(tableService.generateQr(tableId));
-        } catch (Exception e) {
-            ApiResponse<String> apiResponse = ApiResponse.<String>builder()
-                                                .body(e.getMessage())
-                                                .message("Lỗi khi tạo qr")
-                                                .build();
-            return ResponseEntity.badRequest().body(apiResponse);   
-        }
     }
 
     @GetMapping("/all")
@@ -125,6 +112,47 @@ public class TableController {
                 .body(list)
                 .message("Lấy danh sách tất cả bàn thành công công")
                 .build());
+    }
+
+    @PostMapping("/empty")
+    public ResponseEntity<?> empty(
+        @RequestParam("restaurantId") Long restaurantId,
+        @RequestParam("floorId") Long floorId,
+        @RequestParam("tableId") Long tableID
+    ){
+        try {
+            ApiResponse<?> apiResponse = ApiResponse.builder()
+                            .body(tableService.empty(restaurantId, floorId, tableID))
+                            .message("EMPTY bàn thành công")
+                            .build();
+            return ResponseEntity.ok(apiResponse);
+        } catch (Exception e) {
+            ApiResponse<?> apiResponse = ApiResponse.builder()
+                            .body(null)
+                            .message(e.getMessage())
+                            .build();
+            return ResponseEntity.ok(apiResponse);
+        }
+    }
+
+    @PostMapping("/block")
+    public ResponseEntity<?> block(
+        @RequestParam("tableId") Long tableId
+    ){
+        ApiResponse<?> apiResponse = ApiResponse.builder()
+                            .body(tableService.block(tableId))
+                            .message("BLOCK bàn thành công")
+                            .build();
+        return ResponseEntity.ok(apiResponse);
+    }
+
+    @PutMapping
+    public ResponseEntity<?> update(@RequestBody TableUpdateRequest request){
+        ApiResponse<?> apiResponse = ApiResponse.builder()
+                                    .body(tableService.update(request))
+                                    .message("Cập nhật bàn ăn thành công")
+                                    .build();
+        return ResponseEntity.ok(apiResponse);
     }
 }
 
@@ -149,9 +177,9 @@ public class TableEntity {
     private Long floorId;
 
     @Column(name = "table_number", nullable = false, unique = true)    
-    private String tableNumber;
+    private int index;
 
-    @Column(name = "qr_code")
+    @Column(name = "qr_code", unique = true)
     private String qrCode;
 
     @Enumerated(EnumType.STRING)
@@ -175,9 +203,10 @@ public class TableEntity {
 @AllArgsConstructor
 public class CreateRequest {
     private Long floorId;
-    private String tableNumber;
-    private int capacity;
+    private Long restaurantId;
+    private int index;
     private String qrCode;
+    private int maxPerson;
 }
 
 
@@ -204,7 +233,7 @@ public class TableDto {
 
     private Long floorId;
 
-    private String tableNumber;
+    private int index;
 
     private String qrCode;
 
@@ -220,6 +249,13 @@ public class TableDto {
 
     private int floorIndex;
 }
+
+public class TableUpdateRequest {
+    private int maxPerson;
+    private String qrCode;
+    private Long tableId;
+}
+
 
 
 

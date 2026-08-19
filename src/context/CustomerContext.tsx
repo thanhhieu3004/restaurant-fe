@@ -256,10 +256,6 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
     } catch (err: any) {
       console.error(`[CustomerContext] deleteCustomer error #${id}:`, err?.message);
-      // Even if API errors (or mock mode), perform soft delete locally
-      setCustomers((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, status: 'INACTIVE' } : c))
-      );
       throw err;
     }
   };
@@ -273,7 +269,6 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (found) {
         await updateCustomerApi(id, {
           fullName: found.fullName,
-          phone: found.phone,
         });
       }
       setCustomers((prev) =>
@@ -287,15 +282,7 @@ export const CustomerProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
     } catch (err: any) {
       console.error(`[CustomerContext] reactivateCustomer error #${id}:`, err?.message);
-      setCustomers((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, status: 'ACTIVE' } : c))
-      );
-      return {
-        id,
-        fullName: customers.find((c) => c.id === id)?.fullName || '',
-        phone: customers.find((c) => c.id === id)?.phone || '',
-        status: 'ACTIVE',
-      };
+      throw err;
     }
   };
 

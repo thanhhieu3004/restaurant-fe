@@ -14,9 +14,8 @@ export interface ComboDetailDto {
 export interface ComboDto {
   id: number;
   name: string;
-  status: string; // 'ACTIVE' | 'INACTIVE'
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
   comboDetailDtos?: ComboDetailDto[];
 }
 
@@ -31,6 +30,7 @@ export interface ComboCreateRequest {
 }
 
 export interface ComboUpdateRequest {
+  comboId: number;
   name: string;
   details: ComboDetailRequest[];
 }
@@ -127,23 +127,34 @@ export async function createComboApi(
 }
 
 /**
- * PUT /menu/api/combo/{id} (or /api/combo/{id})
- * Maps to update(@RequestBody ComboUpdateRequest request, @PathVariable Long id) in ComboController behind API Gateway
- * Request: { name: string, details: ComboDetailRequest[] }
+ * PUT /menu/api/combo
+ * Maps to update(@RequestBody ComboUpdateRequest request) in ComboController behind API Gateway
+ * Request: { comboId: number, name: string, details: ComboDetailRequest[] }
  * Response: ResponseEntity<ApiResponse<ComboDto>>
  */
 export async function updateComboApi(
-  id: number,
   request: ComboUpdateRequest
 ): Promise<ApiResponse<ComboDto>> {
-  const response = await fetchWithAuth(`/menu/api/combo/${id}`, {
+  const payload = {
+    comboId: request.comboId,
+    name: request.name.trim(),
+    details: request.details || [],
+  };
+
+  let response = await fetchWithAuth('/menu/api/combo', {
     method: 'PUT',
     headers: getAuthHeaders(),
-    body: JSON.stringify({
-      name: request.name.trim(),
-      details: request.details || [],
-    }),
+    body: JSON.stringify(payload),
   });
+
+  // Fallback to /menu/api/combo/{id} if endpoint expects path variable
+  if (!response.ok && (response.status === 404 || response.status === 405)) {
+    response = await fetchWithAuth(`/menu/api/combo/${request.comboId}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+  }
 
   const contentType = response.headers.get('content-type');
   let data: any = null;
@@ -153,7 +164,7 @@ export async function updateComboApi(
 
   if (!response.ok) {
     const errorMessage =
-      data?.message || `Lỗi máy chủ (${response.status}) khi cập nhật combo ID #${id}.`;
+      data?.message || `Lỗi máy chủ (${response.status}) khi cập nhật combo ID #${request.comboId}.`;
     throw new Error(errorMessage);
   }
 

@@ -276,7 +276,7 @@ export const RestaurantList: React.FC = () => {
               }`}
             >
               <Radio className="w-3 h-3 animate-pulse" />
-              <span>{isApiConnected ? 'API Gateway: Online (8087)' : 'Chế độ Cục bộ'}</span>
+              <span>{isApiConnected ? 'API Gateway: Online (8087)' : 'Ngoại tuyến'}</span>
             </span>
           </div>
 

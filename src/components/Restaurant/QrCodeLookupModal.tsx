@@ -137,11 +137,11 @@ export const QrCodeLookupModal: React.FC<QrCodeLookupModalProps> = ({
               <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                 <div className="flex items-center gap-2">
                   <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-lg">
-                    {result.tableNumber}
+                    {result.index !== undefined ? result.index : (result.tableNumber || result.id)}
                   </div>
                   <div>
                     <h4 className="font-bold text-slate-900 text-sm">
-                      Bàn {result.tableNumber}
+                      {result.index !== undefined ? `Bàn ${result.index}` : `Bàn ${result.tableNumber || result.id}`}
                     </h4>
                     <p className="text-xs text-slate-500">ID hệ thống: #{result.id}</p>
                   </div>

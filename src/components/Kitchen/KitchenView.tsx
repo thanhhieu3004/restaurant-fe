@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ChefHat,
   Clock,
@@ -9,34 +9,59 @@ import {
   Layers,
   Volume2,
   VolumeX,
-  Plus,
   Printer,
   Eye,
   CheckCheck,
   Flame,
   Check,
   RefreshCw,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { useOrder } from '../../context/OrderContext';
 import { useRestaurant } from '../../context/RestaurantContext';
-import type { FoodOrderWithDetails } from '../../types/order';
+import { useMenu } from '../../context/MenuContext';
+import type { FoodOrderDto, FoodOrderDetailDto } from '../../services/kitchenApi';
 import { FoodOrderDetailModal } from './FoodOrderDetailModal';
 import { KitchenTicketPrintModal } from './KitchenTicketPrintModal';
-import { CreateFoodOrderModal } from './CreateFoodOrderModal';
 
 export const KitchenView: React.FC = () => {
   const {
     foodOrders,
-    foodOrderDetails,
-    updateFoodOrderDetailStatus,
-    updateFoodOrderStatus,
-    getFoodOrderWithDetails,
+    kitchenLoading,
+    kitchenError,
     refreshFoodOrdersByRestaurant,
+    cookFood,
+    soldOutFood,
   } = useOrder();
 
-  const { restaurants, selectedRestaurantId, setSelectedRestaurantId, floors, refreshRestaurants, refreshFloors } = useRestaurant();
+  const {
+    restaurants,
+    selectedRestaurantId,
+    setSelectedRestaurantId,
+    floors,
+    tables,
+    refreshRestaurants,
+    refreshFloors,
+    refreshTables,
+  } = useRestaurant();
+
+  const { foods } = useMenu();
 
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [processingKey, setProcessingKey] = useState<string | null>(null);
+
+  // View States
+  const [activeTab, setActiveTab] = useState<'TICKETS' | 'BATCH' | 'HISTORY'>('TICKETS');
+  const [filterFloorId, setFilterFloorId] = useState<number | 'ALL'>('ALL');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+
+  // Modals
+  const [selectedFoodOrder, setSelectedFoodOrder] = useState<FoodOrderDto | null>(null);
+  const [printFoodOrder, setPrintFoodOrder] = useState<FoodOrderDto | null>(null);
 
   useEffect(() => {
     if (restaurants.length === 0) {
@@ -45,7 +70,10 @@ export const KitchenView: React.FC = () => {
     if (floors.length === 0) {
       refreshFloors();
     }
-  }, [refreshRestaurants, refreshFloors, restaurants.length, floors.length]);
+    if (tables.length === 0) {
+      refreshTables();
+    }
+  }, [refreshRestaurants, refreshFloors, refreshTables, restaurants.length, floors.length, tables.length]);
 
   useEffect(() => {
     if (selectedRestaurantId) {
@@ -56,75 +84,128 @@ export const KitchenView: React.FC = () => {
   const handleRefresh = async () => {
     if (!selectedRestaurantId) return;
     setIsRefreshing(true);
+    setActionError(null);
+    setActionSuccess(null);
     await refreshFoodOrdersByRestaurant(selectedRestaurantId);
     setIsRefreshing(false);
   };
 
-  // View States
-  const [activeTab, setActiveTab] = useState<'TICKETS' | 'BATCH' | 'HISTORY'>('TICKETS');
-  const [filterFloorId, setFilterFloorId] = useState<number | 'ALL'>('ALL');
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  // Helper to resolve foodId
+  const resolveFoodId = (item: FoodOrderDetailDto, index: number): number => {
+    if (item.foodId && item.foodId > 0) return item.foodId;
+    const found = foods.find((f) => f.name.trim().toLowerCase() === item.foodName.trim().toLowerCase());
+    return found ? found.id : index + 1;
+  };
 
-  // Modals
-  const [selectedFoodOrder, setSelectedFoodOrder] = useState<FoodOrderWithDetails | null>(null);
-  const [printFoodOrder, setPrintFoodOrder] = useState<FoodOrderWithDetails | null>(null);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+  // Helper to resolve table & floor names (display by index on UI)
+  const getTableName = useCallback(
+    (tableId: number) => {
+      const found = tables.find((t) => t.id === tableId);
+      if (found) {
+        return found.index !== undefined && found.index !== null
+          ? `Bàn ${found.index}`
+          : found.tableNumber
+          ? `Bàn ${found.tableNumber}`
+          : `Bàn ${tableId}`;
+      }
+      return `Bàn ${tableId}`;
+    },
+    [tables]
+  );
+
+  const getFloorName = useCallback(
+    (floorId: number) => {
+      const found = floors.find((f) => f.id === floorId || f.index === floorId);
+      if (found) {
+        return found.index !== undefined && found.index !== null
+          ? `Tầng ${found.index}`
+          : found.name || `Tầng ${floorId}`;
+      }
+      return `Tầng ${floorId}`;
+    },
+    [floors]
+  );
 
   // Filter food orders by selected restaurant
-  const filteredFoodOrders = foodOrders
-    .map((fo) => getFoodOrderWithDetails(fo.id)!)
-    .filter(Boolean)
-    .filter((fo) => !selectedRestaurantId || fo.restaurantId === selectedRestaurantId);
+  const filteredFoodOrders = useMemo(() => {
+    return foodOrders.filter(
+      (fo) => !selectedRestaurantId || fo.restaurantId === selectedRestaurantId
+    );
+  }, [foodOrders, selectedRestaurantId]);
 
   // Active tickets (WAITING)
-  const waitingTickets = filteredFoodOrders.filter((fo) => fo.status === 'WAITING');
+  const waitingTickets = useMemo(() => {
+    return filteredFoodOrders.filter((fo) => fo.status === 'WAITING');
+  }, [filteredFoodOrders]);
 
   // Completed tickets
-  const completedTickets = filteredFoodOrders.filter((fo) => fo.status === 'COMPLETED');
+  const completedTickets = useMemo(() => {
+    return filteredFoodOrders.filter((fo) => fo.status === 'COMPLETED');
+  }, [filteredFoodOrders]);
 
   // Filter tickets by floor & search
-  const displayTickets = (activeTab === 'HISTORY' ? completedTickets : waitingTickets).filter(
-    (ticket) => {
-      if (filterFloorId !== 'ALL' && ticket.floorId !== filterFloorId) return false;
+  const displayTickets = useMemo(() => {
+    return (activeTab === 'HISTORY' ? completedTickets : waitingTickets).filter((ticket) => {
+      if (filterFloorId !== 'ALL') {
+        const selectedFloorObj = floors.find(
+          (f) => f.id === filterFloorId || f.index === filterFloorId
+        );
+        const ticketFloorObj = floors.find(
+          (f) => f.id === ticket.floorId || f.index === ticket.floorId
+        );
+
+        let isFloorMatch = false;
+        if (selectedFloorObj && ticketFloorObj) {
+          isFloorMatch = selectedFloorObj.id === ticketFloorObj.id;
+        } else if (selectedFloorObj) {
+          isFloorMatch =
+            ticket.floorId === selectedFloorObj.id || ticket.floorId === selectedFloorObj.index;
+        } else {
+          isFloorMatch = ticket.floorId === filterFloorId;
+        }
+
+        if (!isFloorMatch) return false;
+      }
 
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
-        const matchTable = ticket.tableName?.toLowerCase().includes(q);
-        const matchCustomer = ticket.customerName?.toLowerCase().includes(q);
+        const tableName = getTableName(ticket.tableId).toLowerCase();
+        const matchTable = tableName.includes(q);
         const matchOrderId = ticket.orderId.toString().includes(q);
         const matchTicketId = ticket.id.toString().includes(q);
-        const matchDish = ticket.details.some((d) => d.foodName.toLowerCase().includes(q));
+        const matchDish = (ticket.lDetailDtos || []).some((d) =>
+          d.foodName.toLowerCase().includes(q)
+        );
 
-        return matchTable || matchCustomer || matchOrderId || matchTicketId || matchDish;
+        return matchTable || matchOrderId || matchTicketId || matchDish;
       }
 
       return true;
-    }
-  );
+    });
+  }, [activeTab, completedTickets, waitingTickets, filterFloorId, floors, searchTerm, getTableName]);
 
-  // Calculate metrics
+  // Metrics
   const totalWaitingTickets = waitingTickets.length;
 
-  const allWaitingItems = foodOrderDetails.filter((d) => {
-    const parentOrder = foodOrders.find((f) => f.id === d.foodOrderId);
-    return (
-      parentOrder?.status === 'WAITING' &&
-      (!selectedRestaurantId || parentOrder.restaurantId === selectedRestaurantId) &&
-      d.status === 'WAITING'
+  const allWaitingItems = useMemo(() => {
+    return waitingTickets.flatMap((fo) =>
+      (fo.lDetailDtos || [])
+        .filter((d) => d.status === 'WAITING')
+        .map((d) => ({ ...d, foodOrderId: fo.id, orderId: fo.orderId }))
     );
-  });
+  }, [waitingTickets]);
 
-  const allCookedItems = foodOrderDetails.filter((d) => {
-    const parentOrder = foodOrders.find((f) => f.id === d.foodOrderId);
-    return (
-      (!selectedRestaurantId || parentOrder?.restaurantId === selectedRestaurantId) &&
-      d.status === 'COOKED'
+  const allCookedItems = useMemo(() => {
+    return filteredFoodOrders.flatMap((fo) =>
+      (fo.lDetailDtos || [])
+        .filter((d) => d.status === 'COOKED')
+        .map((d) => ({ ...d, foodOrderId: fo.id, orderId: fo.orderId }))
     );
-  });
+  }, [filteredFoodOrders]);
 
-  // Calculate elapsed time formatted string and severity warning
+  // Elapsed time format
   const getElapsedTimeInfo = (createdAtStr: string) => {
+    if (!createdAtStr) return { mins: 0, label: 'Vừa tới', severity: 'normal' as const };
     const diffMs = new Date().getTime() - new Date(createdAtStr).getTime();
     const mins = Math.floor(diffMs / (1000 * 60));
 
@@ -139,16 +220,56 @@ export const KitchenView: React.FC = () => {
     return { mins, label, severity };
   };
 
+  // Single Item: Cooked
+  const handleCookItem = async (foodOrderId: number, item: FoodOrderDetailDto, index: number, orderId: number) => {
+    const key = `cook-${foodOrderId}-${item.foodName}-${index}`;
+    setProcessingKey(key);
+    setActionError(null);
+    setActionSuccess(null);
+
+    const targetFoodOrderId = item.foodOrderId || foodOrderId;
+    const foodId = item.foodId || resolveFoodId(item, index);
+    const res = await cookFood(targetFoodOrderId, foodId, orderId);
+    setProcessingKey(null);
+
+    if (!res.success) {
+      setActionError(res.message || `Lỗi khi cập nhật nấu xong món "${item.foodName}"`);
+    } else {
+      setActionSuccess(res.message || `Đã cập nhật nấu xong món "${item.foodName}"`);
+    }
+  };
+
+  // Single Item: Sold Out
+  const handleSoldOutItem = async (foodOrderId: number, item: FoodOrderDetailDto, index: number, orderId: number) => {
+    const key = `soldout-${foodOrderId}-${item.foodName}-${index}`;
+    setProcessingKey(key);
+    setActionError(null);
+    setActionSuccess(null);
+
+    const targetFoodOrderId = item.foodOrderId || foodOrderId;
+    const foodId = item.foodId || resolveFoodId(item, index);
+    const res = await soldOutFood(targetFoodOrderId, foodId, orderId);
+    setProcessingKey(null);
+
+    if (!res.success) {
+      setActionError(res.message || `Lỗi khi cập nhật hết món "${item.foodName}"`);
+    } else {
+      setActionSuccess(res.message || `Đã báo hết món "${item.foodName}"`);
+    }
+  };
+
   // Batch Mode Grouping: Group all WAITING foodOrderDetail items by foodName
-  const batchGroupedFoods = React.useMemo(() => {
+  const batchGroupedFoods = useMemo(() => {
     const groups: Record<
       string,
       {
-        foodId: number;
         foodName: string;
         totalQuantity: number;
         tickets: Array<{
           foodOrderId: number;
+          orderId: number;
+          item: FoodOrderDetailDto;
+          itemIndex: number;
           tableName: string;
           floorName: string;
           quantity: number;
@@ -158,11 +279,11 @@ export const KitchenView: React.FC = () => {
     > = {};
 
     waitingTickets.forEach((ticket) => {
-      ticket.details.forEach((item) => {
+      const details = ticket.lDetailDtos || [];
+      details.forEach((item, index) => {
         if (item.status === 'WAITING') {
           if (!groups[item.foodName]) {
             groups[item.foodName] = {
-              foodId: item.foodId,
               foodName: item.foodName,
               totalQuantity: 0,
               tickets: [],
@@ -172,8 +293,11 @@ export const KitchenView: React.FC = () => {
           groups[item.foodName].totalQuantity += item.quantity;
           groups[item.foodName].tickets.push({
             foodOrderId: ticket.id,
-            tableName: ticket.tableName || `Bàn ${ticket.tableId}`,
-            floorName: ticket.floorName || `Tầng ${ticket.floorId}`,
+            orderId: ticket.orderId,
+            item,
+            itemIndex: index,
+            tableName: getTableName(ticket.tableId),
+            floorName: getFloorName(ticket.floorId),
             quantity: item.quantity,
             createdAt: ticket.createdAt,
           });
@@ -182,17 +306,31 @@ export const KitchenView: React.FC = () => {
     });
 
     return Object.values(groups);
-  }, [waitingTickets]);
+  }, [waitingTickets, getTableName, getFloorName]);
 
-  // Handle Cook All Batch
-  const handleBatchCookFood = (foodName: string) => {
-    waitingTickets.forEach((ticket) => {
-      ticket.details.forEach((item) => {
-        if (item.foodName === foodName && item.status === 'WAITING') {
-          updateFoodOrderDetailStatus(ticket.id, item.foodId, 'COOKED');
-        }
-      });
-    });
+  // Handle Cook All Batch for a dish
+  const handleBatchCookFood = async (group: (typeof batchGroupedFoods)[0]) => {
+    setActionError(null);
+    setActionSuccess(null);
+
+    let hasErrors = false;
+    let errorMsg = '';
+
+    for (const ticketInfo of group.tickets) {
+      const targetFoodOrderId = ticketInfo.item.foodOrderId || ticketInfo.foodOrderId;
+      const foodId = ticketInfo.item.foodId || resolveFoodId(ticketInfo.item, ticketInfo.itemIndex);
+      const res = await cookFood(targetFoodOrderId, foodId, ticketInfo.orderId);
+      if (!res.success) {
+        hasErrors = true;
+        errorMsg = res.message || 'Lỗi khi cập nhật món trong mẻ';
+      }
+    }
+
+    if (hasErrors) {
+      setActionError(errorMsg);
+    } else {
+      setActionSuccess(`Đã nấu xong toàn bộ mẻ ${group.foodName} (x${group.totalQuantity})`);
+    }
   };
 
   return (
@@ -204,16 +342,16 @@ export const KitchenView: React.FC = () => {
         <div className="space-y-1.5 z-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 text-blue-300 text-xs font-semibold border border-blue-500/30">
             <ChefHat className="w-4 h-4 text-blue-400" />
-            <span>KDS • FoodOrderEntity & FoodOrderDetailEntity</span>
+            <span>KDS • Quản Lý Đơn Bếp Nấu</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight flex items-center gap-3">
-            <span>Quản Lý Đơn Bếp Nấu</span>
+            <span>Màn Hình Bếp Chế Biến</span>
             <span className="text-xs font-bold px-2.5 py-1 bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg">
               {totalWaitingTickets} phiếu chờ
             </span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl leading-relaxed">
-            Hệ thống điều phối thực đơn bếp theo thời gian thực (FoodOrderStatus: WAITING → COMPLETED | DetailStatus: WAITING → COOKED / SOLD_OUT / CANCELLED).
+            Hệ thống điều phối món ăn theo thời gian thực (GET /kitchen/api/food-order/restaurant | POST /detail/cook | POST /detail/sold-out).
           </p>
         </div>
 
@@ -223,8 +361,12 @@ export const KitchenView: React.FC = () => {
           <div className="flex items-center gap-2 bg-slate-800/90 border border-slate-700/80 rounded-xl px-3 py-2 text-xs">
             <Store className="w-4 h-4 text-blue-400" />
             <select
-              value={selectedRestaurantId}
-              onChange={(e) => setSelectedRestaurantId(Number(e.target.value))}
+              value={selectedRestaurantId ?? ''}
+              onChange={(e) => {
+                if (e.target.value) {
+                  setSelectedRestaurantId(Number(e.target.value));
+                }
+              }}
               className="bg-transparent text-white font-bold focus:outline-none cursor-pointer"
             >
               {restaurants.map((r) => (
@@ -239,11 +381,11 @@ export const KitchenView: React.FC = () => {
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={isRefreshing}
+            disabled={isRefreshing || kitchenLoading}
             className="p-2.5 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
             title="Tải lại danh sách đơn bếp từ máy chủ"
           >
-            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isRefreshing || kitchenLoading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Đồng bộ</span>
           </button>
 
@@ -256,23 +398,35 @@ export const KitchenView: React.FC = () => {
                 ? 'bg-slate-800 text-emerald-400 border-slate-700 hover:bg-slate-700'
                 : 'bg-slate-800/50 text-slate-400 border-slate-800'
             }`}
-            title="Bật/Tắt chuông báo động đơn mới"
+            title="Bật/Tắt chuông báo"
           >
             {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
             <span className="hidden sm:inline">{soundEnabled ? 'Chuông Bật' : 'Chuông Tắt'}</span>
           </button>
-
-          {/* Add Food Order Button */}
-          <button
-            type="button"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Gửi Đơn Bếp Mới</span>
-          </button>
         </div>
       </div>
+
+      {/* Global Alerts for Kitchen Operations */}
+      {kitchenError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 font-semibold text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+          <span>Lỗi tải dữ liệu bếp: {kitchenError}</span>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 font-semibold text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-700 font-semibold text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          <span>{actionSuccess}</span>
+        </div>
+      )}
 
       {/* Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -281,7 +435,7 @@ export const KitchenView: React.FC = () => {
           <div>
             <p className="text-xs font-bold text-amber-800 uppercase tracking-wider">Phiếu bếp chờ (WAITING)</p>
             <p className="text-3xl font-black text-amber-900 mt-1">{totalWaitingTickets} <span className="text-xs font-bold">phiếu</span></p>
-            <p className="text-[11px] text-amber-700 font-medium mt-1">Cần đầu phối ngay</p>
+            <p className="text-[11px] text-amber-700 font-medium mt-1">Cần điều phối ngay</p>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center font-bold shadow-md">
             <Clock className="w-6 h-6" />
@@ -386,7 +540,7 @@ export const KitchenView: React.FC = () => {
                 .filter((f) => !selectedRestaurantId || f.restaurantId === selectedRestaurantId)
                 .map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.name}
+                    {f.name || `Tầng ${f.index}`}
                   </option>
                 ))}
             </select>
@@ -409,7 +563,12 @@ export const KitchenView: React.FC = () => {
       {/* TAB CONTENT 1: TICKETS VIEW (Phiếu đơn bếp) */}
       {activeTab === 'TICKETS' && (
         <div className="space-y-4">
-          {displayTickets.length === 0 ? (
+          {kitchenLoading ? (
+            <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center space-y-3 flex flex-col items-center justify-center">
+              <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+              <p className="text-xs text-slate-500 font-medium">Đang tải danh sách đơn bếp...</p>
+            </div>
+          ) : displayTickets.length === 0 ? (
             <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
                 <ChefHat className="w-6 h-6" />
@@ -418,24 +577,19 @@ export const KitchenView: React.FC = () => {
                 Hiện không có phiếu đơn bếp nào đang chờ!
               </h3>
               <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                Tất cả món ăn đã được bếp chế biến hoàn tất. Khi có đơn đặt món mới từ nhân viên hoặc khách, phiếu bếp sẽ xuất hiện ngay lập tức tại đây.
+                Tất cả món ăn đã được bếp chế biến hoàn tất hoặc nhà hàng chưa có đơn mới.
               </p>
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Thêm đơn bếp thủ công</span>
-              </button>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {displayTickets.map((ticket) => {
                 const timeInfo = getElapsedTimeInfo(ticket.createdAt);
-                const waitingCount = ticket.details.filter((d) => d.status === 'WAITING').length;
-                const totalItems = ticket.details.length;
+                const details = ticket.lDetailDtos || [];
+                const waitingCount = details.filter((d) => d.status === 'WAITING').length;
+                const totalItems = details.length;
                 const progress = totalItems > 0 ? Math.round(((totalItems - waitingCount) / totalItems) * 100) : 0;
+                const tableName = getTableName(ticket.tableId);
+                const floorName = getFloorName(ticket.floorId);
 
                 return (
                   <div
@@ -456,7 +610,7 @@ export const KitchenView: React.FC = () => {
                             #FO-{ticket.id}
                           </span>
                           <span className="px-2.5 py-0.5 bg-blue-600 text-white rounded-lg font-black text-xs shadow-2xs">
-                            {ticket.tableName}
+                            {tableName}
                           </span>
                         </div>
 
@@ -476,8 +630,10 @@ export const KitchenView: React.FC = () => {
                       </div>
 
                       <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
-                        <span>{ticket.floorName} • #ORD-{ticket.orderId}</span>
-                        <span className="font-semibold text-slate-700">{ticket.customerName}</span>
+                        <span>{floorName} • #ORD-{ticket.orderId}</span>
+                        <span className="font-semibold text-slate-700">
+                          {ticket.createdAt ? new Date(ticket.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}
+                        </span>
                       </div>
 
                       {/* Ticket Progress Bar */}
@@ -497,68 +653,75 @@ export const KitchenView: React.FC = () => {
 
                     {/* Food Items List */}
                     <div className="p-4 flex-1 space-y-2.5 divide-y divide-slate-100">
-                      {ticket.details.map((item, idx) => (
-                        <div
-                          key={`${item.foodOrderId}-${item.foodId}-${idx}`}
-                          className="pt-2 first:pt-0 flex items-start justify-between gap-2"
-                        >
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <span className="w-6 h-6 rounded-lg bg-slate-900 text-white flex items-center justify-center font-black text-xs shrink-0 mt-0.5">
-                              x{item.quantity}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="font-bold text-xs text-slate-900 leading-tight truncate">
-                                {item.foodName}
-                              </p>
-                              <p className="text-[10px] text-slate-400 mt-0.5">
-                                {item.price.toLocaleString('vi-VN')} đ
-                              </p>
+                      {details.map((item, idx) => {
+                        const isCooking = processingKey === `cook-${ticket.id}-${item.foodName}-${idx}`;
+                        const isSoldOut = processingKey === `soldout-${ticket.id}-${item.foodName}-${idx}`;
+                        const isBusy = isCooking || isSoldOut;
+
+                        return (
+                          <div
+                            key={`${ticket.id}-${item.foodName}-${idx}`}
+                            className="pt-2 first:pt-0 flex items-start justify-between gap-2"
+                          >
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <span className="w-6 h-6 rounded-lg bg-slate-900 text-white flex items-center justify-center font-black text-xs shrink-0 mt-0.5">
+                                x{item.quantity}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="font-bold text-xs text-slate-900 leading-tight truncate">
+                                  {item.foodName}
+                                </p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">
+                                  Trạng thái: {item.status}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* Quick Action Status */}
+                            <div className="shrink-0 flex items-center gap-1">
+                              {item.status === 'WAITING' ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleCookItem(ticket.id, item, idx, ticket.orderId)}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-2xs transition-colors cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                                    title="POST /kitchen/api/food-order/detail/cook"
+                                  >
+                                    {isCooking ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Check className="w-3 h-3" />
+                                    )}
+                                    <span>Nấu xong</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => handleSoldOutItem(ticket.id, item, idx, ticket.orderId)}
+                                    className="px-2 py-1 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-800 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                                    title="POST /kitchen/api/food-order/detail/sold-out"
+                                  >
+                                    Hết
+                                  </button>
+                                </div>
+                              ) : (
+                                <span
+                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                    item.status === 'COOKED'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-orange-100 text-orange-800'
+                                  }`}
+                                >
+                                  {item.status === 'COOKED' && '✓ Đã xong'}
+                                  {item.status === 'SOLD_OUT' && '⚠️ Hết món'}
+                                </span>
+                              )}
                             </div>
                           </div>
-
-                          {/* Quick Action Status */}
-                          <div className="shrink-0 flex items-center gap-1">
-                            {item.status === 'WAITING' ? (
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    updateFoodOrderDetailStatus(ticket.id, item.foodId, 'COOKED')
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] shadow-2xs transition-colors cursor-pointer flex items-center gap-1"
-                                >
-                                  <Check className="w-3 h-3" />
-                                  <span>Nấu xong</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    updateFoodOrderDetailStatus(ticket.id, item.foodId, 'SOLD_OUT')
-                                  }
-                                  className="px-2 py-1 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-800 font-bold text-[11px] cursor-pointer"
-                                  title="Báo hết món"
-                                >
-                                  Hết
-                                </button>
-                              </div>
-                            ) : (
-                              <span
-                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                                  item.status === 'COOKED'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : item.status === 'SOLD_OUT'
-                                    ? 'bg-orange-100 text-orange-800'
-                                    : 'bg-rose-100 text-rose-800'
-                                }`}
-                              >
-                                {item.status === 'COOKED' && '✓ Đã xong'}
-                                {item.status === 'SOLD_OUT' && '⚠️ Hết món'}
-                                {item.status === 'CANCELLED' && '✕ Đã hủy'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     {/* Ticket Footer Actions */}
@@ -582,15 +745,6 @@ export const KitchenView: React.FC = () => {
                           <span>Chi tiết</span>
                         </button>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => updateFoodOrderStatus(ticket.id, 'COMPLETED')}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-colors cursor-pointer flex items-center gap-1"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Hoàn tất phiếu</span>
-                      </button>
                     </div>
                   </div>
                 );
@@ -606,7 +760,7 @@ export const KitchenView: React.FC = () => {
           <div className="bg-amber-50/70 border border-amber-200 p-4 rounded-2xl flex items-center gap-3">
             <Flame className="w-6 h-6 text-amber-600 shrink-0" />
             <p className="text-xs text-amber-900 leading-relaxed font-medium">
-              <strong className="font-bold">Chế độ gộp món dành cho Trưởng bếp:</strong> Hệ thống tự động tổng hợp số lượng từng món ăn đang chờ nấu ở tất cả các bàn. Đầu bếp có thể chế biến theo mẻ lớn và bấm <strong className="font-bold text-emerald-800">"Xác nhận nấu xong mẻ này"</strong> để hoàn tất món cho tất cả các bàn cùng lúc!
+              <strong className="font-bold">Chế độ gộp món dành cho Trưởng bếp:</strong> Hệ thống tự động gom số lượng từng món ăn đang chờ nấu ở các bàn theo dữ liệu trả về từ API. Bấm <strong className="font-bold text-emerald-800">"Xác nhận đã nấu xong mẻ này"</strong> để cập nhật trạng thái COOKED qua API cho các bàn.
             </p>
           </div>
 
@@ -665,7 +819,7 @@ export const KitchenView: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => handleBatchCookFood(group.foodName)}
+                    onClick={() => handleBatchCookFood(group)}
                     className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4" />
@@ -696,7 +850,6 @@ export const KitchenView: React.FC = () => {
                       <th className="p-4">Mã Phiếu Bếp</th>
                       <th className="p-4">Bàn & Tầng</th>
                       <th className="p-4">Mã Đơn Hàng</th>
-                      <th className="p-4">Khách Hàng</th>
                       <th className="p-4">Số Món Ăn</th>
                       <th className="p-4">Giờ Tạo Phiếu</th>
                       <th className="p-4">Trạng Thái</th>
@@ -704,38 +857,43 @@ export const KitchenView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
-                    {displayTickets.map((ticket) => (
-                      <tr key={ticket.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="p-4 font-black text-slate-900">#FO-{ticket.id}</td>
-                        <td className="p-4 font-bold text-blue-700">
-                          {ticket.tableName} <span className="text-slate-400 font-normal">({ticket.floorName})</span>
-                        </td>
-                        <td className="p-4 font-semibold text-slate-800">#ORD-{ticket.orderId}</td>
-                        <td className="p-4">{ticket.customerName}</td>
-                        <td className="p-4 font-bold">{ticket.details.length} món</td>
-                        <td className="p-4 text-slate-500">
-                          {new Date(ticket.createdAt).toLocaleTimeString('vi-VN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </td>
-                        <td className="p-4">
-                          <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-bold inline-flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>COMPLETED</span>
-                          </span>
-                        </td>
-                        <td className="p-4 text-right space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedFoodOrder(ticket)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 font-bold text-xs text-slate-700 cursor-pointer"
-                          >
-                            Xem lại
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {displayTickets.map((ticket) => {
+                      const details = ticket.lDetailDtos || [];
+                      return (
+                        <tr key={ticket.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="p-4 font-black text-slate-900">#FO-{ticket.id}</td>
+                          <td className="p-4 font-bold text-blue-700">
+                            {getTableName(ticket.tableId)}{' '}
+                            <span className="text-slate-400 font-normal">({getFloorName(ticket.floorId)})</span>
+                          </td>
+                          <td className="p-4 font-semibold text-slate-800">#ORD-{ticket.orderId}</td>
+                          <td className="p-4 font-bold">{details.length} món</td>
+                          <td className="p-4 text-slate-500">
+                            {ticket.createdAt
+                              ? new Date(ticket.createdAt).toLocaleTimeString('vi-VN', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })
+                              : 'N/A'}
+                          </td>
+                          <td className="p-4">
+                            <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-lg text-[11px] font-bold inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>COMPLETED</span>
+                            </span>
+                          </td>
+                          <td className="p-4 text-right space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFoodOrder(ticket)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 font-bold text-xs text-slate-700 cursor-pointer"
+                            >
+                              Xem lại
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -757,12 +915,6 @@ export const KitchenView: React.FC = () => {
         <KitchenTicketPrintModal
           foodOrder={printFoodOrder}
           onClose={() => setPrintFoodOrder(null)}
-        />
-      )}
-
-      {isCreateModalOpen && (
-        <CreateFoodOrderModal
-          onClose={() => setIsCreateModalOpen(false)}
         />
       )}
     </div>

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import type { Category, Food, Combo, ComboDetail, ComboWithDetails } from '../types/food';
 import {
   fetchCategoriesFromApi,
@@ -13,6 +13,7 @@ import {
   createFoodApi,
   updateFoodApi,
   deleteFoodApi,
+  activeFoodApi,
   type FoodCreateRequest,
   type FoodUpdateRequest,
 } from '../services/foodApi';
@@ -149,7 +150,6 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
           comboList.push({
             id: c.id,
             name: c.name,
-            status: c.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
             createdAt: c.createdAt || new Date().toISOString(),
             updatedAt: c.updatedAt || new Date().toISOString(),
           });
@@ -201,6 +201,13 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoadingFoods(false);
     }
   }, []);
+
+  // Initial mount data load
+  useEffect(() => {
+    refetchCategories();
+    refetchCombos();
+    refetchFoods();
+  }, [refetchCategories, refetchCombos, refetchFoods]);
 
   /**
    * Create category via POST /menu/api/category
@@ -268,7 +275,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Delete category (soft delete / set status INACTIVE)
+   * Delete category permanently from DB
    * via DELETE /menu/api/category/{categoryId}
    */
   const deleteCategory = async (
@@ -279,16 +286,14 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const result = await deleteCategoryApi(id);
       if (result.success) {
-        // Soft delete: update status to INACTIVE instead of removing from list
-        setCategories((prev) =>
-          prev.map((c) => (c.id === id ? { ...c, status: 'INACTIVE', updatedAt: new Date().toISOString() } : c))
-        );
+        // Hard delete: remove category permanently from state list
+        setCategories((prev) => prev.filter((c) => c.id !== id));
         return {
           success: true,
-          message: result.message || 'Đã chuyển danh mục sang trạng thái Ngưng hoạt động',
+          message: result.message || 'Xóa danh mục thành công khỏi cơ sở dữ liệu',
         };
       } else {
-        const errorMsg = result.error || 'Không thể cập nhật trạng thái danh mục';
+        const errorMsg = result.error || 'Không thể xóa danh mục';
         setCategoryError(errorMsg);
         return { success: false, message: errorMsg };
       }
@@ -441,6 +446,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Reactivate Food (set status ACTIVE)
+   * Calls POST /menu/api/food/active/{foodId} (FoodController.active)
    */
   const reactivateFood = async (
     id: number
@@ -448,23 +454,27 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoadingFoods(true);
     setFoodError(null);
     try {
-      const target = foods.find((f) => f.id === id);
-      if (target) {
-        await updateFoodApi(id, {
-          name: target.name,
-          price: target.price,
-          url: target.url,
-          categoryId: target.categoryId,
-          status: 'ACTIVE',
-        });
+      const result = await activeFoodApi(id);
+      if (result.success) {
+        setFoods((prev) =>
+          prev.map((f) =>
+            f.id === id
+              ? result.data
+                ? result.data
+                : { ...f, status: 'ACTIVE', updatedAt: new Date().toISOString() }
+              : f
+          )
+        );
+        return {
+          success: true,
+          data: result.data,
+          message: result.message || 'ACTIVE thành công',
+        };
+      } else {
+        const errorMsg = result.error || 'Không thể kích hoạt lại món ăn';
+        setFoodError(errorMsg);
+        return { success: false, message: errorMsg };
       }
-      setFoods((prev) =>
-        prev.map((f) => (f.id === id ? { ...f, status: 'ACTIVE', updatedAt: new Date().toISOString() } : f))
-      );
-      return {
-        success: true,
-        message: 'Đã kích hoạt lại món ăn thành công',
-      };
     } catch (err: any) {
       const errorMsg = err?.message || 'Lỗi khi kích hoạt lại món ăn';
       setFoodError(errorMsg);
@@ -527,7 +537,6 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const newCombo: Combo = {
           id: created.id,
           name: created.name,
-          status: created.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
           createdAt: created.createdAt || new Date().toISOString(),
           updatedAt: created.updatedAt || new Date().toISOString(),
         };
@@ -571,7 +580,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Update Combo via PUT /menu/api/combo/{id} (ComboController.update)
+   * Update Combo via PUT /menu/api/combo (ComboController.update)
    */
   const updateCombo = async (
     id: number,
@@ -587,25 +596,25 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : comboDetails.filter((cd) => cd.comboId === id).map((cd) => cd.foodId);
 
       const request: ComboUpdateRequest = {
+        comboId: id,
         name: name.trim(),
         details: targetFoodIds.map((foodId) => ({ comboId: id, foodId })),
       };
 
-      const response = await updateComboApi(id, request);
+      const response = await updateComboApi(request);
       const updated = response.body;
 
       if (updated) {
         const updatedCombo: Combo = {
-          id: updated.id,
-          name: updated.name,
-          status: updated.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+          id: updated.id || id,
+          name: updated.name || name.trim(),
           createdAt: updated.createdAt || new Date().toISOString(),
           updatedAt: updated.updatedAt || new Date().toISOString(),
         };
 
         const updatedDetails: ComboDetail[] = Array.isArray(updated.comboDetailDtos)
           ? updated.comboDetailDtos.map((dt) => ({
-              comboId: dt.comboId || updated.id,
+              comboId: dt.comboId || updated.id || id,
               foodId: dt.foodId,
               createdAt: dt.createdAt || new Date().toISOString(),
             }))
@@ -626,7 +635,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {
           success: true,
           data: updated,
-          message: response.message || 'Sửa combo thành công',
+          message: response.message || 'Chỉnh sửa combo và chi tiết món thành công',
         };
       }
 
@@ -644,7 +653,7 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Delete Combo (soft delete / set status INACTIVE)
+   * Hard Delete Combo permanently from DB
    * via DELETE /menu/api/combo/{comboId} (ComboController.deleteCombo)
    */
   const deleteCombo = async (
@@ -654,17 +663,16 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setComboError(null);
     try {
       const response = await deleteComboApi(id);
-      // Soft delete: keep combo in list, update status to INACTIVE
-      setCombos((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, status: 'INACTIVE', updatedAt: new Date().toISOString() } : c))
-      );
+      // Hard delete from database and state
+      setCombos((prev) => prev.filter((c) => c.id !== id));
+      setComboDetails((prev) => prev.filter((cd) => cd.comboId !== id));
 
       return {
         success: true,
-        message: response.message || 'Đã chuyển Combo sang trạng thái Ngưng hoạt động',
+        message: response.message || 'Đã xóa hoàn toàn Combo khỏi cơ sở dữ liệu',
       };
     } catch (err: any) {
-      const errorMsg = err?.message || 'Lỗi khi kết nối máy chủ cập nhật combo';
+      const errorMsg = err?.message || 'Lỗi khi kết nối máy chủ xóa combo';
       setComboError(errorMsg);
       return { success: false, message: errorMsg };
     } finally {
@@ -673,32 +681,15 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   /**
-   * Reactivate Combo (set status ACTIVE)
+   * Reactivate Combo helper (No-op/Soft fallback since status is removed)
    */
   const reactivateCombo = async (
-    id: number
+    _id: number
   ): Promise<{ success: boolean; message?: string }> => {
-    setIsLoadingCombos(true);
-    setComboError(null);
-    try {
-      const combo = combos.find((c) => c.id === id);
-      if (combo) {
-        await updateCombo(id, combo.name);
-      }
-      setCombos((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, status: 'ACTIVE', updatedAt: new Date().toISOString() } : c))
-      );
-      return {
-        success: true,
-        message: 'Đã kích hoạt lại Combo thành công',
-      };
-    } catch (err: any) {
-      const errorMsg = err?.message || 'Lỗi khi kích hoạt lại combo';
-      setComboError(errorMsg);
-      return { success: false, message: errorMsg };
-    } finally {
-      setIsLoadingCombos(false);
-    }
+    return {
+      success: true,
+      message: 'Combo đã hoạt động sẵn trong hệ thống',
+    };
   };
 
   /**
@@ -760,11 +751,11 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadCombosFromApi = useCallback(async () => {
     try {
       await refetchCombos();
-      return { success: true, combos, comboDetails };
+      return { success: true };
     } catch (err) {
       return { success: false, error: String(err) };
     }
-  }, [refetchCombos, combos, comboDetails]);
+  }, [refetchCombos]);
 
   /**
    * Main menu refetch (Category, Foods & Combos from API)

@@ -6,7 +6,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -40,6 +42,23 @@ dưới đây là api order service đằng sau api_gateway ở backend:
 public class OrderController {
     private final OrderService service;
 
+    @PutMapping()
+    public ResponseEntity<ApiResponse<OrderDto>> update(@RequestBody OrderUpdateRequest request) {
+        try {
+            ApiResponse<OrderDto> apiResponse = ApiResponse.<OrderDto>builder()
+                    .body(service.update(request))
+                    .message("Cập nhật đơn món thành công")
+                    .build();
+            return ResponseEntity.ok(apiResponse);
+        } catch (Exception e) {
+            ApiResponse<OrderDto> apiResponse = ApiResponse.<OrderDto>builder()
+                    .body(null)
+                    .message(e.getMessage())
+                    .build();
+            return ResponseEntity.badRequest().body(apiResponse);
+        }
+    }
+
     @PostMapping
     public ResponseEntity<ApiResponse<OrderDto>> create(@RequestBody OrderCreateRequest request) {
         try {
@@ -51,18 +70,16 @@ public class OrderController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             ApiResponse<OrderDto> response = ApiResponse.<OrderDto>builder()
-                                            .message(e.getMessage()).body(null)
-                                            .build();
+                    .message(e.getMessage()).body(null)
+                    .build();
             return ResponseEntity.badRequest().body(response);
         }
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<OrderDto>>> findAllDto(
-                        @RequestParam(defaultValue = "0") int page,
-                        @RequestParam(defaultValue = "10") int size) {
-        Page<OrderDto> orders = service.findAllDto(page, size);
-        ApiResponse<Page<OrderDto>> response = ApiResponse.<Page<OrderDto>>builder()
+    public ResponseEntity<ApiResponse<List<OrderDto>>> findAllDto() {
+        List<OrderDto> orders = service.findAllDto();
+        ApiResponse<List<OrderDto>> response = ApiResponse.<List<OrderDto>>builder()
                 .message("Lấy danh sách đơn hàng thành công")
                 .body(orders)
                 .build();
@@ -70,7 +87,7 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<OrderDto>> findByIdDto(@PathVariable Long id){
+    public ResponseEntity<ApiResponse<OrderDto>> findByIdDto(@PathVariable Long id) {
         OrderDto entity = service.findByIdDto(id);
         ApiResponse<OrderDto> response = ApiResponse.<OrderDto>builder()
                 .message("Lấy thông tin đơn hàng thành công")
@@ -80,7 +97,7 @@ public class OrderController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Boolean>> delete(@PathVariable Long id){
+    public ResponseEntity<ApiResponse<Boolean>> delete(@PathVariable Long id) {
         try {
             service.delete(id);
             ApiResponse<Boolean> response = ApiResponse.<Boolean>builder()
@@ -90,14 +107,14 @@ public class OrderController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(ApiResponse.<Boolean>builder()
-                            .body(false)
-                            .message(e.getMessage())
-                            .build());
+                    .body(false)
+                    .message(e.getMessage())
+                    .build());
         }
     }
 
     @PostMapping("/complete/{id}")
-    public ResponseEntity<?> completeOrder(@PathVariable Long id){
+    public ResponseEntity<?> completeOrder(@PathVariable Long id) {
         try {
             service.completeOrder(id);
             ApiResponse<Boolean> response = ApiResponse.<Boolean>builder()
@@ -107,46 +124,32 @@ public class OrderController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(ApiResponse.<Boolean>builder()
-                            .body(false)
-                            .message(e.getMessage())
-                            .build());
+                    .body(false)
+                    .message(e.getMessage())
+                    .build());
         }
     }
 
-    @GetMapping("/update-quantity")
-    public ResponseEntity<?> updateQuantity(@RequestParam Long orderId, @RequestParam Long foodId, @RequestParam int quantity){
-        service.updateQuantityDetail(orderId, foodId, quantity);
-        ApiResponse<?> apiResponse = ApiResponse.builder()
-                                                .body(null)
-                                                .message("Cập nhật thành công")
-                                                .build();
-        return ResponseEntity.ok(apiResponse);
-    }
-
     @GetMapping("/pay")
-    public ResponseEntity<?> findOrderToPayByTable(@RequestParam Long tableId,
-                                                @RequestParam Long restaurantId,
-                                                @RequestParam Long floorId){
-                                                    
-        return ResponseEntity.ok(service.findByTableIdAndRestaurantIdAndFloorIdAndStatus(tableId, restaurantId, floorId, OrderStatus.valueOf("PENDING")));
-    }
-    
-
-    @GetMapping("/table")
-    public ResponseEntity<?> findByTable(
-            @RequestParam Long tableId,
-            @RequestParam Long floorId,
-            @RequestParam Long restaurantId
-    ){
-        ApiResponse<List<OrderDto>> apiResponse = ApiResponse.<List<OrderDto>>builder()
-                                    .body(service.findByTableIdAndRestaurantIdAndFloorIdAndStatus(tableId, restaurantId, floorId, OrderStatus.valueOf("WAIT_CONFIRM")))
-                                    .message("Lấy thông tin danh sách đơn món thành công")
-                                    .build();
+    public ResponseEntity<?> findOrderToPayByTable(@RequestParam Long tableId) {
+        ApiResponse<?> apiResponse = ApiResponse.builder()
+                .body(service.findByTableIdAndStatus(tableId, OrderStatus.valueOf("COOKED")))
+                .message("Tìm đơn món của bàn để thanh toán")
+                .build();
         return ResponseEntity.ok(apiResponse);
     }
 
-    @PostMapping("/confirm/{orderId}")
-    public ResponseEntity<?> confirm(@PathVariable Long orderId){
+    @GetMapping("/customer/table")
+    public ResponseEntity<?> findByCustomerTable(@RequestParam("tableId") Long tableId) {
+        ApiResponse<List<OrderDto>> apiResponse = ApiResponse.<List<OrderDto>>builder()
+                .body(service.findByCustomerTable(tableId))
+                .message("Lấy thông tin danh sách đơn món theo bàn khách hàng thành công")
+                .build();
+        return ResponseEntity.ok(apiResponse);
+    }
+
+    @PostMapping("/confirm")
+    public ResponseEntity<?> confirm(@RequestParam("orderId") Long orderId) {
         try {
             service.confirm(orderId);
             ApiResponse<Boolean> response = ApiResponse.<Boolean>builder()
@@ -156,20 +159,28 @@ public class OrderController {
             return ResponseEntity.ok(response);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(ApiResponse.<Boolean>builder()
-                            .body(false)
-                            .message(e.getMessage())
-                            .build());
+                    .body(false)
+                    .message(e.getMessage())
+                    .build());
         }
     }
 
     @GetMapping("/customer/{customerPhone}")
     public ResponseEntity<?> findByTable(
-          @PathVariable String customerPhone
-    ){
+            @PathVariable String customerPhone) {
         ApiResponse<List<OrderDto>> apiResponse = ApiResponse.<List<OrderDto>>builder()
-                                    .body(service.findByCustomerPhone(customerPhone))
-                                    .message("Lấy danh sách đơn món bởi khách hàng thành công")
-                                    .build();
+                .body(service.findByCustomerPhone(customerPhone))
+                .message("Lấy danh sách đơn món bởi khách hàng thành công")
+                .build();
+        return ResponseEntity.ok(apiResponse);
+    }
+
+    @GetMapping("/table")
+    public ResponseEntity<?> findByTableOrder(@RequestParam("tableId") Long tableId) {
+        ApiResponse<List<OrderDto>> apiResponse = ApiResponse.<List<OrderDto>>builder()
+                .body(service.findByTableOrder(tableId))
+                .message("Lấy danh sách đơn món bởi bàn trong order thành công")
+                .build();
         return ResponseEntity.ok(apiResponse);
     }
 }
@@ -177,27 +188,40 @@ public class OrderController {
 
 dưới đây là các class liên quan:
 
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
+public class OrderUpdateRequest {
+    private String customerPhone;
+    private String customerName;
+    private BigDecimal totalPrice;
+    List<Food> foods;
+    private Long restaurantId;
+    private Long floorId;
+    private Long tableId;
+    private Long id;
+    private String status;
+}
+
 public class OrderCreateRequest {
     private String customerPhone;
     private String customerName;
     private BigDecimal totalPrice;
     List<Food> foods;
-    private Long tableId;
-    private Long floorId;
     private Long restaurantId;
+    private Long floorId;
+    private Long tableId;
 }
+
 
 public class ApiResponse<T> {
     private String message;
     private T body;
 }
 
-@AllArgsConstructor @NoArgsConstructor @Builder @Data
 public class OrderDto {
-    private String status; //WAIT_CONFIRM, WAITING, PENDING, COMPLETED, CANCELED
+    private Long id;
+    private String status; // WAIT_CONFIRM, COOKING, COOKED, PENDING, COMPLETED;
+    private Long restaurantId;
+    private Long floorId;
+    private Long tableId;
     private String customerPhone;
     private String customerName;
     private Instant createdAt;
@@ -208,10 +232,41 @@ public class OrderDetailDto {
     private String foodName;
     private int quantity;
     private BigDecimal currentPrice;
-    private String status; //WAIT_CONFIRM, COOKING, COOKED, CANCELED, SOLD_OUT;
+    private String status; // WAIT_CONFIRM, COOKING, COOKED, SOLD_OUT;
 }
 
+public enum OrderStatus {
+    WAIT_CONFIRM, COOKING, COOKED, PENDING, COMPLETED;
 
+    public Set<OrderStatus> nextValidStatuses() {
+        return switch (this) {
+            case WAIT_CONFIRM -> Set.of(COOKING);
+            case COOKING -> Set.of(COOKED);
+            case COOKED -> Set.of(PENDING);
+            case PENDING -> Set.of(COMPLETED);
+            case COMPLETED -> Set.of();
+        };
+    }
+
+    public Boolean canTransitionTo(OrderStatus status){
+        return this.nextValidStatuses().contains(status);
+    }
+}
+
+public enum OrderDetailStatus {
+    WAIT_CONFIRM, COOKING, COOKED, SOLD_OUT;
+    
+    public Set<OrderDetailStatus> nextValidStatuses() {
+        return switch (this) {
+            case WAIT_CONFIRM -> Set.of(COOKING);
+            case COOKING -> Set.of(COOKED, SOLD_OUT);
+            case COOKED, SOLD_OUT -> Set.of();
+        };
+    }
+    public Boolean canTransitionTo(OrderDetailStatus status){
+        return this.nextValidStatuses().contains(status);
+    }
+}
 
 
 

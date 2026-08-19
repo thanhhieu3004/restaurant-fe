@@ -7,7 +7,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -34,7 +36,7 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
 
 url_api_gateway: http://localhost:8087/
 
-dưới đây là api restaurant service đằng sau api_gateway ở backend:
+dưới đây là api menu service đằng sau api_gateway ở backend:
 
 
 @RestController
@@ -115,6 +117,16 @@ public class FoodController {
                 .body(allFoods)
                 .build();
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/active/{foodId}")
+    public ResponseEntity<?> active(@PathVariable Long foodId){
+        foodService.active(foodId);
+        ApiResponse<?> apiResponse = ApiResponse.builder()
+                                        .body(null)
+                                        .message("ACTIVE thành công")
+                                        .build();
+        return ResponseEntity.ok(apiResponse);
     }
 }
 

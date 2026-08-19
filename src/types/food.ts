@@ -26,9 +26,8 @@ export interface Food {
 export interface Combo {
   id: number;
   name: string;
-  status: ComboStatus;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ComboDetail {

@@ -10,6 +10,8 @@ import {
   Utensils,
   Settings,
   Calendar,
+  Receipt,
+  CreditCard,
   ChevronDown,
   ChevronRight,
   Dot,
@@ -34,6 +36,8 @@ const iconMap = {
   Utensils,
   Settings,
   Calendar,
+  Receipt,
+  CreditCard,
 };
 
 

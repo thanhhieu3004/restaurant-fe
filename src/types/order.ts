@@ -1,33 +1,23 @@
-export type OrderStatus = 'DINING' | 'WAIT_CONFIRM' | 'WAITING' | 'PENDING' | 'COMPLETED' | 'CANCELED';
+export type OrderStatus = 'WAIT_CONFIRM' | 'COOKING' | 'COOKED' | 'PENDING' | 'COMPLETED' | 'WAITING' | 'CANCELED';
 
-export type OrderDetailStatus =
-  | 'PENDING'
-  | 'COOKING'
-  | 'DONE'
-  | 'SERVED'
-  | 'CANCELED'
-  | 'WAIT_CONFIRM'
-  | 'COOKED'
-  | 'SOLD_OUT';
+export type OrderDetailStatus = 'WAIT_CONFIRM' | 'COOKING' | 'COOKED' | 'SOLD_OUT' | 'CANCELED';
 
-export const ORDER_STATUS_LABELS_VI: Record<OrderStatus, string> = {
-  DINING: 'Đang dùng bữa',
+export const ORDER_STATUS_LABELS_VI: Record<string, string> = {
   WAIT_CONFIRM: 'Chờ xác nhận',
-  WAITING: 'Đang chờ tiếp nhận',
-  PENDING: 'Đang chuẩn bị & Phục vụ',
+  COOKING: 'Đang nấu',
+  COOKED: 'Đã nấu xong',
+  PENDING: 'Chờ thanh toán',
   COMPLETED: 'Đã hoàn thành',
+  WAITING: 'Đang chuẩn bị',
   CANCELED: 'Đã hủy',
 };
 
-export const ORDER_DETAIL_STATUS_LABELS_VI: Record<OrderDetailStatus, string> = {
-  PENDING: 'Chờ nấu',
-  COOKING: 'Đang nấu',
-  DONE: 'Đã nấu xong',
-  SERVED: 'Đã phục vụ',
-  CANCELED: 'Đã hủy món',
+export const ORDER_DETAIL_STATUS_LABELS_VI: Record<string, string> = {
   WAIT_CONFIRM: 'Chờ xác nhận',
-  COOKED: 'Đã nấu xong (Sắp ra món)',
+  COOKING: 'Đang nấu',
+  COOKED: 'Đã nấu xong',
   SOLD_OUT: 'Hết món',
+  CANCELED: 'Đã hủy món',
 };
 
 // Backend Entity: FoodOrderStatus (WAITING, COMPLETED)
@@ -98,21 +88,26 @@ export interface FoodOrderWithDetails extends FoodOrder {
   customerPhone?: string;
 }
 
-// Next valid status transition rules based on backend-context.md
-export const NEXT_VALID_ORDER_STATUSES: Record<OrderStatus, OrderStatus[]> = {
-  WAIT_CONFIRM: ['WAITING', 'PENDING', 'COMPLETED', 'CANCELED'],
-  WAITING: ['PENDING', 'COMPLETED', 'CANCELED'],
-  PENDING: ['COMPLETED'],
+// Next valid status transition rules based on user requirements and order-api.md
+// In order-api.md:
+// OrderStatus: WAIT_CONFIRM -> COOKING -> COOKED -> PENDING -> COMPLETED
+// OrderDetailStatus: WAIT_CONFIRM -> COOKING -> (COOKED | SOLD_OUT)
+export const NEXT_VALID_ORDER_STATUSES: Record<string, OrderStatus[]> = {
+  WAIT_CONFIRM: ['COOKING', 'CANCELED'],
+  COOKING: ['COOKED', 'CANCELED'],
+  COOKED: ['PENDING', 'CANCELED'],
+  PENDING: ['COMPLETED', 'CANCELED'],
   COMPLETED: [],
+  WAITING: ['COOKED', 'PENDING', 'CANCELED'],
   CANCELED: [],
 };
 
-export const NEXT_VALID_ORDER_DETAIL_STATUSES: Record<OrderDetailStatus, OrderDetailStatus[]> = {
-  WAIT_CONFIRM: ['COOKING', 'COOKED', 'SOLD_OUT', 'CANCELED'],
-  COOKING: ['COOKED', 'SOLD_OUT', 'CANCELED'],
+export const NEXT_VALID_ORDER_DETAIL_STATUSES: Record<string, OrderDetailStatus[]> = {
+  WAIT_CONFIRM: ['COOKING'],
+  COOKING: ['COOKED', 'SOLD_OUT'],
   COOKED: [],
-  CANCELED: [],
   SOLD_OUT: [],
+  CANCELED: [],
 };
 
 // FoodOrderStatus transition rules: WAITING -> COMPLETED

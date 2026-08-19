@@ -55,6 +55,7 @@ export const TableSelectorModal: React.FC<TableSelectorModalProps> = ({
   };
 
   const sampleQrCodes = [
+    'TABLE-3-2',
     'table-1-1-1',
     'table-1-2-3',
     'table-2-1-4',

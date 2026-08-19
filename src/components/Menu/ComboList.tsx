@@ -2,13 +2,11 @@ import React, { useState, useEffect } from 'react';
 import {
   Package,
   Search,
-  Filter,
   Plus,
-  Edit2,
   Trash2,
+  Pencil,
   AlertCircle,
   CheckCircle2,
-  XCircle,
   Utensils,
   X,
   ChevronRight,
@@ -16,9 +14,11 @@ import {
   MinusCircle,
   RefreshCw,
   Loader2,
+  Layers,
+  Database,
 } from 'lucide-react';
 import { useMenu } from '../../context/MenuContext';
-import type { Combo, ComboStatus } from '../../types/food';
+import type { Combo } from '../../types/food';
 
 export const ComboList: React.FC = () => {
   const {
@@ -46,7 +46,6 @@ export const ComboList: React.FC = () => {
   }, [refetchCombos, refetchFoods, refetchCategories, foods.length, categories.length]);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | ComboStatus>('ALL');
 
   // Add / Edit Combo Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -78,11 +77,9 @@ export const ComboList: React.FC = () => {
     }, 4000);
   };
 
-  // Filtering
+  // Filtering by search
   const filteredCombos = combos.filter((combo) => {
-    const matchesSearch = combo.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesStatus = statusFilter === 'ALL' || combo.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    return combo.name.toLowerCase().includes(searchQuery.toLowerCase().trim());
   });
 
   const formatVND = (amount: number) => {
@@ -94,9 +91,9 @@ export const ComboList: React.FC = () => {
 
   // Metrics
   const totalCombos = combos.length;
-  const activeCombos = combos.filter((c) => c.status === 'ACTIVE').length;
-  const inactiveCombos = combos.filter((c) => c.status === 'INACTIVE').length;
   const totalComboDetails = comboDetails.length;
+  const totalAvailableFoods = foods.length;
+  const avgFoodsPerCombo = totalCombos > 0 ? (totalComboDetails / totalCombos).toFixed(1) : '0';
 
   const handleOpenAdd = () => {
     setComboName('');
@@ -130,7 +127,7 @@ export const ComboList: React.FC = () => {
       if (editingCombo) {
         const result = await updateCombo(editingCombo.id, trimmed, selectedFoodIds);
         if (result.success) {
-          showNotification('success', result.message || 'Cập nhật combo thành công');
+          showNotification('success', result.message || 'Cập nhật tên và chi tiết combo thành công');
           setEditingCombo(null);
           setComboName('');
         } else {
@@ -159,7 +156,7 @@ export const ComboList: React.FC = () => {
     try {
       const result = await deleteCombo(deletingCombo.id);
       if (result.success) {
-        showNotification('success', result.message || 'Đã xóa combo thành công');
+        showNotification('success', result.message || 'Đã xóa vĩnh viễn Combo khỏi cơ sở dữ liệu');
         setDeletingCombo(null);
       } else {
         showNotification('error', result.message || 'Không thể xóa combo');
@@ -176,7 +173,7 @@ export const ComboList: React.FC = () => {
     try {
       const result = await addFoodToCombo(comboId, foodId);
       if (result.success) {
-        showNotification('success', 'Đã thêm món vào combo');
+        showNotification('success', 'Đã thêm món vào chi tiết combo');
       } else {
         showNotification('error', result.message || 'Không thể thêm món vào combo');
       }
@@ -192,7 +189,7 @@ export const ComboList: React.FC = () => {
     try {
       const result = await removeFoodFromCombo(comboId, foodId);
       if (result.success) {
-        showNotification('success', 'Đã gỡ món khỏi combo');
+        showNotification('success', 'Đã gỡ món khỏi chi tiết combo');
       } else {
         showNotification('error', result.message || 'Không thể gỡ món khỏi combo');
       }
@@ -247,7 +244,7 @@ export const ComboList: React.FC = () => {
             Quản lý Combo & Chi tiết Combo
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 max-w-2xl">
-            Tạo gói tiết kiệm kết hợp nhiều món ăn (`combo_details`), đồng bộ trực tiếp với Backend API (`ComboCreateRequest`, `ComboUpdateRequest`).
+            Tạo và quản lý các gói Combo thực đơn. Thao tác xóa sẽ **xóa vĩnh viễn khỏi Database**, chỉnh sửa cho phép cập nhật đồng thời **Tên Combo** và **Chi tiết các món ăn** trong combo.
           </p>
         </div>
 
@@ -296,99 +293,64 @@ export const ComboList: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Tổng Combo</span>
+            <span className="text-xs font-semibold text-slate-500">Tổng số Combo</span>
             <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <Package className="w-4 h-4" />
             </div>
           </div>
           <p className="text-2xl font-bold text-slate-900 mt-2">{totalCombos}</p>
-          <p className="text-[11px] text-slate-500 mt-1">Dữ liệu từ API Gateway</p>
-        </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Đang kinh doanh</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{activeCombos}</p>
-          <p className="text-[11px] text-emerald-600 font-medium mt-1">Hiển thị gọi món</p>
+          <p className="text-[11px] text-slate-500 mt-1">Lưu trong DB (`combo` table)</p>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Chi tiết món trong Combo</span>
             <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Utensils className="w-4 h-4" />
+              <Layers className="w-4 h-4" />
             </div>
           </div>
           <p className="text-2xl font-bold text-slate-900 mt-2">{totalComboDetails}</p>
-          <p className="text-[11px] text-indigo-600 font-medium mt-1">Liên kết combo_details</p>
+          <p className="text-[11px] text-indigo-600 font-medium mt-1">Bản ghi `combo_details`</p>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Đang tạm ẩn</span>
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
-              <XCircle className="w-4 h-4" />
+            <span className="text-xs font-semibold text-slate-500">Món ăn sẵn có</span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Utensils className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{inactiveCombos}</p>
-          <p className="text-[11px] text-slate-400 mt-1">Tạm dừng bán</p>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{totalAvailableFoods}</p>
+          <p className="text-[11px] text-emerald-600 font-medium mt-1">Sẵn sàng đưa vào Combo</p>
+        </div>
+
+        <div className="bg-white p-5 rounded-xl border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">Trung bình món / Combo</span>
+            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+              <Database className="w-4 h-4" />
+            </div>
+          </div>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{avgFoodsPerCombo}</p>
+          <p className="text-[11px] text-amber-600 font-medium mt-1">Đa dạng gói thực đơn</p>
         </div>
       </div>
 
-      {/* Toolbar Filter */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
+      {/* Toolbar Search */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-3">
+        <div className="relative w-full max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Tìm theo tên combo..."
+            placeholder="Tìm kiếm theo tên combo..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium"
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-          <Filter className="w-4 h-4 text-slate-400 shrink-0" />
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ALL')}
-              className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-                statusFilter === 'ALL'
-                  ? 'bg-white text-slate-900 font-semibold shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tất cả ({totalCombos})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('ACTIVE')}
-              className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-                statusFilter === 'ACTIVE'
-                  ? 'bg-white text-emerald-700 font-semibold shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Hoạt động ({activeCombos})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter('INACTIVE')}
-              className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
-                statusFilter === 'INACTIVE'
-                  ? 'bg-white text-slate-700 font-semibold shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tạm dừng ({inactiveCombos})
-            </button>
-          </div>
+        <div className="text-xs font-semibold text-slate-500">
+          Hiển thị <span className="text-blue-600 font-bold">{filteredCombos.length}</span> / {totalCombos} Combo
         </div>
       </div>
 
@@ -435,17 +397,10 @@ export const ComboList: React.FC = () => {
                         <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 font-mono text-[10px] font-bold">
                           COMBO #{combo.id}
                         </span>
-                        {combo.status === 'ACTIVE' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            ACTIVE
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold border border-slate-200">
-                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                            INACTIVE
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                          DATABASE
+                        </span>
                       </div>
                       <h3 className="text-base font-bold text-slate-900 leading-snug truncate">
                         {combo.name}
@@ -456,18 +411,21 @@ export const ComboList: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleOpenEdit(combo)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-                        title="Sửa thông tin Combo"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer flex items-center gap-1 text-xs font-semibold"
+                        title="Chỉnh sửa tên & chi tiết món"
                       >
-                        <Edit2 className="w-4 h-4" />
+                        <Pencil className="w-4 h-4" />
+                        <span className="hidden sm:inline">Sửa</span>
                       </button>
+
                       <button
                         type="button"
                         onClick={() => setDeletingCombo(combo)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                        title="Xóa Combo"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer flex items-center gap-1 text-xs font-semibold"
+                        title="Xóa vĩnh viễn khỏi Database"
                       >
                         <Trash2 className="w-4 h-4" />
+                        <span className="hidden sm:inline">Xóa</span>
                       </button>
                     </div>
                   </div>
@@ -492,7 +450,7 @@ export const ComboList: React.FC = () => {
                     {comboFoods.length === 0 ? (
                       <div className="p-4 bg-amber-50/60 border border-amber-200/80 rounded-xl text-amber-800 text-xs flex items-center gap-2">
                         <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-                        <span>Combo này chưa có món ăn nào! Hãy thêm món ngay.</span>
+                        <span>Combo này chưa có món ăn nào! Hãy bấm Sửa hoặc Quản lý chi tiết.</span>
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -544,14 +502,16 @@ export const ComboList: React.FC = () => {
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => setDetailModalCombo(combo)}
-                      className="px-3.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-blue-700 font-semibold text-xs transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Thêm / Xóa món</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(combo)}
+                        className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-blue-700 font-semibold text-xs transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Sửa Combo</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -560,7 +520,7 @@ export const ComboList: React.FC = () => {
         </div>
       )}
 
-      {/* Add / Edit Combo Modal */}
+      {/* Add / Edit Combo Modal (Edits Name AND Food Details) */}
       {(isAddModalOpen || editingCombo) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-xl w-full p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
@@ -568,7 +528,7 @@ export const ComboList: React.FC = () => {
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Package className="w-5 h-5 text-blue-600" />
                 <span>
-                  {editingCombo ? 'Chỉnh sửa thông tin Combo' : 'Tạo Combo thực đơn mới'}
+                  {editingCombo ? `Chỉnh sửa Combo #${editingCombo.id}` : 'Tạo Combo thực đơn mới'}
                 </span>
               </h3>
               <button
@@ -580,7 +540,7 @@ export const ComboList: React.FC = () => {
                   }
                 }}
                 disabled={isSubmitting}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 disabled:opacity-50"
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -594,7 +554,7 @@ export const ComboList: React.FC = () => {
                 </div>
               )}
 
-              {/* Combo Name */}
+              {/* Combo Name Input */}
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-700">
                   Tên Combo <span className="text-rose-500">*</span>
@@ -605,7 +565,7 @@ export const ComboList: React.FC = () => {
                   value={comboName}
                   onChange={(e) => setComboName(e.target.value)}
                   disabled={isSubmitting}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all disabled:opacity-60"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all disabled:opacity-60 font-medium"
                   autoFocus
                 />
               </div>
@@ -615,7 +575,7 @@ export const ComboList: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <Utensils className="w-4 h-4 text-blue-600" />
-                    <span>Chọn món ăn bao gồm trong Combo (`details`)</span>
+                    <span>Chọn chi tiết món ăn trong Combo (`details`)</span>
                   </label>
                   <span className="text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">
                     Đã chọn: {selectedFoodIds.length} món
@@ -638,7 +598,7 @@ export const ComboList: React.FC = () => {
                 <div className="max-h-52 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100 p-1 bg-slate-50/50 space-y-1">
                   {foods
                     .filter((f) =>
-                      f.name.toLowerCase().includes(foodSearchInModal.toLowerCase())
+                      f.name.toLowerCase().includes(foodSearchInModal.toLowerCase().trim())
                     )
                     .map((food) => {
                       const isSelected = selectedFoodIds.includes(food.id);
@@ -709,7 +669,7 @@ export const ComboList: React.FC = () => {
                       <span>Đang lưu...</span>
                     </>
                   ) : editingCombo ? (
-                    'Lưu cập nhật'
+                    'Lưu thay đổi (Tên & Món)'
                   ) : (
                     'Tạo Combo'
                   )}
@@ -741,7 +701,7 @@ export const ComboList: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDetailModalCombo(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -879,7 +839,7 @@ export const ComboList: React.FC = () => {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Hard Delete Confirmation Modal */}
       {deletingCombo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-sm w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150">
@@ -887,12 +847,16 @@ export const ComboList: React.FC = () => {
               <AlertCircle className="w-6 h-6" />
             </div>
 
-            <div className="text-center space-y-1">
+            <div className="text-center space-y-2">
               <h3 className="text-base font-bold text-slate-900">
-                Xác nhận xóa Combo?
+                Xác nhận xóa vĩnh viễn Combo?
               </h3>
-              <p className="text-xs text-slate-500">
-                Bạn có chắc muốn xóa <span className="font-bold text-slate-900">"{deletingCombo.name}"</span> (ID #{deletingCombo.id})? Thao tác này sẽ gọi API <code className="bg-slate-100 px-1 py-0.5 rounded text-rose-600 font-mono">DELETE /menu/api/combo/{deletingCombo.id}</code>.
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Bạn có chắc chắn muốn xóa <span className="font-bold text-slate-900">"{deletingCombo.name}"</span> (ID #{deletingCombo.id})?
+                <br />
+                <span className="text-rose-600 font-semibold block mt-1">
+                  ⚠️ Lưu ý: Thao tác này sẽ xóa vĩnh viễn dữ liệu khỏi Cơ sở dữ liệu (DELETE /menu/api/combo/{deletingCombo.id}).
+                </span>
               </p>
             </div>
 
@@ -917,7 +881,7 @@ export const ComboList: React.FC = () => {
                     <span>Đang xóa...</span>
                   </>
                 ) : (
-                  'Xóa ngay'
+                  'Xóa khỏi DB'
                 )}
               </button>
             </div>

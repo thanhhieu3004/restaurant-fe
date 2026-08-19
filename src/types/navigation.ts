@@ -8,6 +8,7 @@ export type NavigationTab =
   | 'foods'
   | 'combos'
   | 'orders'
+  | 'payments'
   | 'kitchen'
   | 'customers'
   | 'staff'

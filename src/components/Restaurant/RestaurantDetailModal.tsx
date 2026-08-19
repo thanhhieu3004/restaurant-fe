@@ -705,7 +705,7 @@ export const RestaurantDetailModal: React.FC<RestaurantDetailModalProps> = ({
                                       >
                                         <div className="flex items-center justify-between">
                                           <span className="font-extrabold text-sm">
-                                            {tbl.tableNumber}
+                                            {tbl.index !== undefined ? `Bàn ${tbl.index}` : (tbl.tableNumber || `Bàn #${tbl.id}`)}
                                           </span>
                                           <span className="text-[10px] font-mono text-slate-500">
                                             #{tbl.id}

@@ -129,9 +129,9 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
         };
       case 'WAITING':
         return {
-          label: 'Đang chờ tiếp nhận',
-          style: 'bg-yellow-100 text-yellow-800 border-yellow-200',
-          icon: Clock,
+          label: 'Đang nấu',
+          style: 'bg-amber-100 text-amber-800 border-amber-200',
+          icon: ChefHat,
         };
       case 'PENDING':
         return {

@@ -1,33 +1,41 @@
 import { fetchWithAuth } from './apiClient';
+import type { InvoiceDto, InvoiceDetailDto, ApiResponse } from '../types/payment';
 
-export interface InvoiceDetailDto {
-  invoiceId: number;
-  orderId: number;
-  price: number;
-}
+export type { InvoiceDto, InvoiceDetailDto, ApiResponse };
 
-export interface InvoiceDto {
-  id: number;
-  employeeId?: string;
-  customerPhone: string;
-  customerName: string;
-  status: 'UNPAID' | 'PAID' | 'CANCELLED' | string;
-  method: 'DIRECT' | 'ONLINE' | string;
-  totalPrice: number;
-  updatedAt: string;
-  createdAt: string;
-  lDetailDtos: InvoiceDetailDto[];
-}
+/**
+ * Fetch all payment invoices
+ * GET /payment/api/invoice
+ * Method findAllDto() in InvoiceController (payment-api.md)
+ */
+export async function fetchAllInvoicesApi(): Promise<InvoiceDto[]> {
+  const url = '/payment/api/invoice';
+  const response = await fetchWithAuth(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
 
-export interface ApiResponse<T> {
-  message?: string;
-  body: T;
+  if (!response.ok) {
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi tải danh sách hóa đơn.`
+    );
+  }
+
+  const result = await response.json();
+  if (Array.isArray(result)) return result;
+  if (result?.body) {
+    if (Array.isArray(result.body)) return result.body;
+  }
+  return [];
 }
 
 /**
  * Fetch list of payment invoices by customer phone number
  * GET /payment/api/invoice/customer/{customerPhone}
- * Specified in payment-api.md
+ * Method findByCustomerPhone() in InvoiceController (payment-api.md)
  */
 export async function fetchInvoicesByCustomerPhone(
   customerPhone: string
@@ -43,31 +51,24 @@ export async function fetchInvoicesByCustomerPhone(
   });
 
   if (!response.ok) {
-    // Try fallback path if proxy routing uses /api/invoice
-    const fallbackUrl = `/api/invoice/customer/${encodeURIComponent(cleanPhone)}`;
-    const fbResponse = await fetchWithAuth(fallbackUrl, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-
-    if (!fbResponse.ok) {
-      const errJson = await fbResponse.json().catch(() => null);
-      throw new Error(
-        errJson?.message || `Lỗi máy chủ (${response.status}) khi tải danh sách hóa đơn.`
-      );
-    }
-    const fbResult: ApiResponse<InvoiceDto[]> = await fbResponse.json();
-    return fbResult.body || [];
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi tìm kiếm hóa đơn theo SĐT "${cleanPhone}".`
+    );
   }
 
   const result: ApiResponse<InvoiceDto[]> = await response.json();
-  return result.body || [];
+  if (Array.isArray(result)) return result;
+  if (result?.body) {
+    if (Array.isArray(result.body)) return result.body;
+  }
+  return [];
 }
 
 /**
  * Cancel invoice by ID
  * DELETE /payment/api/invoice/{invoiceId}
- * Specified in payment-api.md
+ * Method cancelInvoice() in InvoiceController (payment-api.md)
  */
 export async function cancelInvoiceApi(invoiceId: number): Promise<boolean> {
   const url = `/payment/api/invoice/${invoiceId}`;
@@ -78,10 +79,12 @@ export async function cancelInvoiceApi(invoiceId: number): Promise<boolean> {
     },
   });
 
+  const resJson = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(`Lỗi máy chủ (${response.status}) khi hủy hóa đơn #${invoiceId}.`);
+    throw new Error(
+      resJson?.message || `Lỗi máy chủ (${response.status}) khi hủy hóa đơn #${invoiceId}.`
+    );
   }
 
-  const result: ApiResponse<boolean> = await response.json();
-  return result.body;
+  return resJson?.body ?? true;
 }

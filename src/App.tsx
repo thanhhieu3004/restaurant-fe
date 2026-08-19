@@ -10,6 +10,7 @@ function App() {
     <Routes>
       <Route path="/" element={<Navigate to="/admin" replace />} />
       
+      <Route path="/customer" element={<CustomerPublicLayout />} />
       <Route path="/customer/table/:qrCode" element={<CustomerPublicLayout />} />
 
       <Route element={<AdminLayout />}>

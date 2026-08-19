@@ -1,4 +1,3 @@
-import type { OrderStatus } from '../types/order';
 import { fetchWithAuth } from './apiClient';
 
 export interface Food {
@@ -14,36 +13,52 @@ export interface OrderCreateRequest {
   totalPrice: number;
   foods: Food[];
   tableId: number;
-  floorId: number;
-  restaurantId: number;
+  floorId?: number;
+  restaurantId?: number;
 }
 
-export interface OrderEntity {
+export interface OrderUpdateRequest {
   id: number;
   customerPhone: string;
   customerName: string;
-  tableId: number;
-  floorId: number;
-  restaurantId: number;
   totalPrice: number;
-  status: OrderStatus;
-  createdAt: string;
-  updatedAt: string;
+  foods: Food[];
+  tableId: number;
+  floorId?: number;
+  restaurantId?: number;
+  status?: string;
+  employeerId?: string;
 }
 
 export interface OrderDetailDto {
   foodName: string;
   quantity: number;
   currentPrice: number;
-  status: 'COOKING' | 'COOKED' | 'CANCELED' | 'SOLD_OUT' | string;
+  status: 'WAIT_CONFIRM' | 'COOKING' | 'COOKED' | 'SOLD_OUT' | 'CANCELED' | string;
 }
 
 export interface OrderDto {
-  status: 'WAIT_CONFIRM' | 'WAITING' | 'PENDING' | 'COMPLETED' | 'CANCELED' | string;
+  id: number;
+  status: 'WAIT_CONFIRM' | 'COOKING' | 'COOKED' | 'PENDING' | 'COMPLETED' | 'WAITING' | 'CANCELED' | string;
+  restaurantId?: number;
+  floorId?: number;
+  tableId?: number;
   customerPhone: string;
   customerName: string;
   createdAt: string;
+  totalPrice?: number;
   orderDetailDtos: OrderDetailDto[];
+}
+
+export interface SpringPage<T> {
+  content: T[];
+  totalPages: number;
+  totalElements: number;
+  size: number;
+  number: number;
+  first?: boolean;
+  last?: boolean;
+  empty?: boolean;
 }
 
 export interface ApiResponse<T> {
@@ -52,11 +67,41 @@ export interface ApiResponse<T> {
 }
 
 /**
- * Request POST /api/order
+ * Request GET /order/api/order
+ * Method findAllDto in OrderController (order-api.md)
+ * Returns List<OrderDto> from backend
+ */
+export async function findAllOrdersApi(): Promise<OrderDto[]> {
+  const url = '/order/api/order';
+  const response = await fetchWithAuth(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy danh sách đơn hàng.`
+    );
+  }
+
+  const result = await response.json();
+  if (Array.isArray(result)) return result;
+  if (result?.body) {
+    if (Array.isArray(result.body)) return result.body;
+    if (Array.isArray(result.body.content)) return result.body.content;
+  }
+  return [];
+}
+
+/**
+ * Request POST /order/api/order
  * Method create in OrderController (order-api.md)
  */
-export async function create(request: OrderCreateRequest): Promise<OrderEntity> {
-  const url = '/api/order';
+export async function create(request: OrderCreateRequest): Promise<OrderDto> {
+  const url = '/order/api/order';
   const response = await fetchWithAuth(url, {
     method: 'POST',
     headers: {
@@ -73,7 +118,7 @@ export async function create(request: OrderCreateRequest): Promise<OrderEntity> 
     );
   }
 
-  const result: ApiResponse<OrderEntity> = await response.json();
+  const result: ApiResponse<OrderDto> = await response.json();
   return result.body;
 }
 
@@ -81,7 +126,145 @@ export async function create(request: OrderCreateRequest): Promise<OrderEntity> 
 export const createOrderApi = create;
 
 /**
- * Request GET /api/order/table?tableId=...&floorId=...&restaurantId=...
+ * Request PUT /order/api/order
+ * Method update in OrderController (order-api.md)
+ */
+export async function updateOrderApi(request: OrderUpdateRequest): Promise<OrderDto> {
+  const url = '/order/api/order';
+  const response = await fetchWithAuth(url, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(request),
+  });
+
+  if (!response.ok) {
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi cập nhật đơn món.`
+    );
+  }
+
+  const result: ApiResponse<OrderDto> = await response.json();
+  return result.body;
+}
+
+/**
+ * Request DELETE /order/api/order/{id}
+ * Method delete in OrderController (order-api.md)
+ */
+export async function deleteOrderApi(id: number): Promise<boolean> {
+  const url = `/order/api/order/${id}`;
+  const response = await fetchWithAuth(url, {
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  const errJson = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi hủy đơn hàng #${id}.`
+    );
+  }
+
+  return errJson?.body ?? true;
+}
+
+/**
+ * Request POST /order/api/order/complete/{id}
+ * Method completeOrder in OrderController (order-api.md)
+ */
+export async function completeOrderApi(id: number): Promise<boolean> {
+  const url = `/order/api/order/complete/${id}`;
+  const response = await fetchWithAuth(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  const errJson = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi hoàn thành đơn hàng #${id}.`
+    );
+  }
+
+  return errJson?.body ?? true;
+}
+
+/**
+ * Request POST /order/api/order/confirm?orderId=...
+ * Method confirm in OrderController (order-api.md):
+ * @PostMapping("/confirm")
+ * public ResponseEntity<?> confirm(@RequestParam("orderId") Long orderId)
+ */
+export async function confirmOrderApi(orderId: number): Promise<boolean> {
+  const params = new URLSearchParams({
+    orderId: String(orderId),
+  });
+  const url = `/order/api/order/confirm?${params.toString()}`;
+  const response = await fetchWithAuth(url, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(
+      result?.message || `Lỗi máy chủ (${response.status}) khi xác nhận đơn món #${orderId}.`
+    );
+  }
+
+  return result?.body ?? true;
+}
+
+/**
+ * Request GET /order/api/order/pay?tableId=...&restaurantId=...&floorId=...
+ * Method findOrderToPayByTable in OrderController (order-api.md)
+ */
+export async function fetchOrderToPayByTableApi(
+  tableId: number,
+  restaurantId: number,
+  floorId: number
+): Promise<OrderDto[]> {
+  const params = new URLSearchParams({
+    tableId: String(tableId),
+    restaurantId: String(restaurantId),
+    floorId: String(floorId),
+  });
+
+  const url = `/order/api/order/pay?${params.toString()}`;
+  const response = await fetchWithAuth(url, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy thông tin thanh toán đơn hàng tại bàn.`
+    );
+  }
+
+  const result = await response.json();
+  if (Array.isArray(result)) return result;
+  if (result.body) {
+    return Array.isArray(result.body) ? result.body : [result.body];
+  }
+  return [];
+}
+
+/**
+ * Request GET /order/api/order/table?tableId=...&floorId=...&restaurantId=...
  * as specified in order-api.md
  */
 export async function fetchOrdersByTable(
@@ -95,7 +278,7 @@ export async function fetchOrdersByTable(
     restaurantId: String(restaurantId),
   });
 
-  const url = `/api/order/table?${params.toString()}`;
+  const url = `/order/api/order/table?${params.toString()}`;
   const response = await fetchWithAuth(url, {
     method: 'GET',
     headers: {
@@ -104,7 +287,10 @@ export async function fetchOrdersByTable(
   });
 
   if (!response.ok) {
-    throw new Error(`Lỗi máy chủ (${response.status}) khi lấy danh sách đơn món tại bàn.`);
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy danh sách đơn món tại bàn.`
+    );
   }
 
   const result: ApiResponse<OrderDto[]> = await response.json();
@@ -125,20 +311,10 @@ export async function fetchOrderById(id: number): Promise<OrderDto> {
   });
 
   if (!response.ok) {
-    const fallbackUrl = `/api/order/${id}`;
-    const fbResponse = await fetchWithAuth(fallbackUrl, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-
-    if (!fbResponse.ok) {
-      const errJson = await fbResponse.json().catch(() => null);
-      throw new Error(
-        errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy chi tiết đơn hàng #${id}.`
-      );
-    }
-    const fbResult: ApiResponse<OrderDto> = await fbResponse.json();
-    return fbResult.body;
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy chi tiết đơn hàng #${id}.`
+    );
   }
 
   const result: ApiResponse<OrderDto> = await response.json();
@@ -160,24 +336,12 @@ export async function fetchOrdersByCustomerPhone(customerPhone: string): Promise
   });
 
   if (!response.ok) {
-    const fallbackUrl = `/api/order/customer/${encodeURIComponent(cleanPhone)}`;
-    const fbResponse = await fetchWithAuth(fallbackUrl, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-
-    if (!fbResponse.ok) {
-      const errJson = await fbResponse.json().catch(() => null);
-      throw new Error(
-        errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy danh sách đơn món của khách hàng.`
-      );
-    }
-    const fbResult: ApiResponse<OrderDto[]> = await fbResponse.json();
-    return fbResult.body || [];
+    const errJson = await response.json().catch(() => null);
+    throw new Error(
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi lấy danh sách đơn món của khách hàng.`
+    );
   }
 
   const result: ApiResponse<OrderDto[]> = await response.json();
   return result.body || [];
 }
-
-

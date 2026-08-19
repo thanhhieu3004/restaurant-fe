@@ -11,7 +11,7 @@ export interface NavGroup {
 export interface NavItemConfig {
   id: string;
   label: string;
-  iconName: 'Building2' | 'ShoppingBag' | 'ChefHat' | 'Users' | 'UserCheck' | 'LayoutDashboard' | 'Layers' | 'Utensils' | 'Settings' | 'Calendar';
+  iconName: 'Building2' | 'ShoppingBag' | 'ChefHat' | 'Users' | 'UserCheck' | 'LayoutDashboard' | 'Layers' | 'Utensils' | 'Settings' | 'Calendar' | 'Receipt' | 'CreditCard';
   tabId?: NavigationTab;
   badge?: string | number;
   badgeType?: 'info' | 'warning' | 'danger' | 'success';
@@ -88,6 +88,13 @@ export const navigationConfig: NavGroup[] = [
         label: 'Quản lý đơn đặt món',
         iconName: 'ShoppingBag',
         tabId: 'orders',
+        roles: ['ADMIN', 'WAITER'],
+      },
+      {
+        id: 'payments_management',
+        label: 'Quản lý thanh toán',
+        iconName: 'Receipt',
+        tabId: 'payments',
         roles: ['ADMIN', 'WAITER'],
       },
       {

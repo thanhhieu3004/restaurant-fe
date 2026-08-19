@@ -17,9 +17,10 @@ export interface FoodOrderDetailEntity {
 
 export interface FoodOrderDetailDto {
   foodName: string;
+  foodId: number;
+  foodOrderId: number;
   quantity: number;
   status: DetailStatus;
-  foodId?: number;
   price?: number;
 }
 
@@ -72,7 +73,7 @@ function getAuthHeaders(): HeadersInit {
 
 /**
  * POST /kitchen/api/food-order/detail/cook?foodOrderId={foodOrderId}&foodId={foodId}&orderId={orderId}
- * Cập nhật trạng thái nấu xong thành công
+ * Cập nhật trạng thái nấu xong món ăn
  */
 export const cookFoodApi = async (
   foodOrderId: number,
@@ -98,10 +99,14 @@ export const cookFoodApi = async (
       return { success: false, error: errorMsg };
     }
 
+    if (json && typeof json.body === 'boolean' && json.body === false) {
+      return { success: false, error: json.message || 'Cập nhật trạng thái nấu xong thất bại' };
+    }
+
     return {
       success: true,
       data: json?.body,
-      message: json?.message || 'Cập nhật trạng thái nấu xong thành công',
+      message: json?.message || 'Món ăn đã nấu xong',
     };
   } catch (err: any) {
     return {
@@ -113,7 +118,7 @@ export const cookFoodApi = async (
 
 /**
  * POST /kitchen/api/food-order/detail/sold-out?foodOrderId={foodOrderId}&foodId={foodId}&orderId={orderId}
- * Cập nhật trạng thái hết món thành công
+ * Cập nhật trạng thái hết món
  */
 export const soldOutFoodApi = async (
   foodOrderId: number,
@@ -139,6 +144,10 @@ export const soldOutFoodApi = async (
       return { success: false, error: errorMsg };
     }
 
+    if (json && typeof json.body === 'boolean' && json.body === false) {
+      return { success: false, error: json.message || 'Cập nhật trạng thái hết món thất bại' };
+    }
+
     return {
       success: true,
       data: json?.body,
@@ -153,49 +162,8 @@ export const soldOutFoodApi = async (
 };
 
 /**
- * POST /kitchen/api/food-order/detail/cancel?foodOrderId={foodOrderId}&foodId={foodId}&orderId={orderId}
- * Cập nhật trạng thái hủy món thành công
- */
-export const cancelFoodApi = async (
-  foodOrderId: number,
-  foodId: number,
-  orderId: number
-): Promise<ApiFetchResult<FoodOrderDetailEntity>> => {
-  try {
-    const params = new URLSearchParams({
-      foodOrderId: String(foodOrderId),
-      foodId: String(foodId),
-      orderId: String(orderId),
-    });
-
-    const res = await fetchWithAuth(`${BASE_URL}/detail/cancel?${params.toString()}`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-    });
-
-    const json: ApiResponse<FoodOrderDetailEntity> = await res.json().catch(() => null as any);
-
-    if (!res.ok) {
-      const errorMsg = json?.message || `Lỗi cập nhật trạng thái hủy món (HTTP ${res.status})`;
-      return { success: false, error: errorMsg };
-    }
-
-    return {
-      success: true,
-      data: json?.body,
-      message: json?.message || 'Cập nhật trạng thái hủy món thành công',
-    };
-  } catch (err: any) {
-    return {
-      success: false,
-      error: err?.message || 'Không thể kết nối tới máy chủ để cập nhật trạng thái hủy món.',
-    };
-  }
-};
-
-/**
  * GET /kitchen/api/food-order/restaurant/{restaurantId}
- * Lấy danh sách đơn bếp theo nhà hàng thành công
+ * Lấy danh sách đơn bếp theo nhà hàng
  */
 export const fetchFoodOrdersByRestaurantApi = async (
   restaurantId: number
@@ -213,9 +181,17 @@ export const fetchFoodOrdersByRestaurantApi = async (
       return { success: false, error: errorMsg };
     }
 
+    const rawList = Array.isArray(json?.body)
+      ? json.body
+      : Array.isArray((json as any)?.data)
+      ? (json as any).data
+      : Array.isArray(json)
+      ? json
+      : [];
+
     return {
       success: true,
-      data: json?.body || [],
+      data: rawList,
       message: json?.message || 'Lấy danh sách đơn bếp theo nhà hàng thành công',
     };
   } catch (err: any) {
@@ -225,3 +201,4 @@ export const fetchFoodOrdersByRestaurantApi = async (
     };
   }
 };
+

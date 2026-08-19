@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   ShoppingBag,
@@ -11,15 +11,18 @@ import {
   Minus,
   Check,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { useRestaurant } from '../../context/RestaurantContext';
 import { useMenu } from '../../context/MenuContext';
 import { useOrder } from '../../context/OrderContext';
-import type { OrderStatus } from '../../types/order';
 
 interface CreateOrderModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialRestaurantId?: number;
+  initialFloorId?: number;
+  initialTableId?: number;
 }
 
 interface CartItem {
@@ -33,25 +36,33 @@ interface CartItem {
 export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
   isOpen,
   onClose,
+  initialRestaurantId,
+  initialFloorId,
+  initialTableId,
 }) => {
   const { restaurants, floors, tables, selectedRestaurantId } = useRestaurant();
   const { categories, foods } = useMenu();
-  const { addOrder } = useOrder();
+  const { createOrder } = useOrder();
 
   // Form State
-  const [restaurantId, setRestaurantId] = useState<number>(selectedRestaurantId || restaurants[0]?.id || 1);
-  const [floorId, setFloorId] = useState<number>(() => {
-    const rFloors = floors.filter((f) => f.restaurantId === (selectedRestaurantId || 1));
-    return rFloors[0]?.id || 0;
-  });
-  const [tableId, setTableId] = useState<number>(() => {
-    const rTables = tables.filter((t) => t.restaurantId === (selectedRestaurantId || 1));
-    return rTables[0]?.id || 0;
-  });
+  const [restaurantId, setRestaurantId] = useState<number>(
+    initialRestaurantId || selectedRestaurantId || restaurants[0]?.id || 1
+  );
+  const [floorId, setFloorId] = useState<number>(initialFloorId || 0);
+  const [tableId, setTableId] = useState<number>(initialTableId || 0);
+
+  useEffect(() => {
+    if (isOpen) {
+      if (initialRestaurantId) setRestaurantId(initialRestaurantId);
+      else if (selectedRestaurantId) setRestaurantId(selectedRestaurantId);
+      if (initialFloorId !== undefined) setFloorId(initialFloorId);
+      if (initialTableId !== undefined) setTableId(initialTableId);
+    }
+  }, [isOpen, initialRestaurantId, initialFloorId, initialTableId, selectedRestaurantId]);
 
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
-  const [initialOrderStatus, setInitialOrderStatus] = useState<OrderStatus>('WAITING');
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // Menu Search & Filter
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'ALL'>('ALL');
@@ -65,11 +76,18 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
 
   // Filtered floors & tables
   const availableFloors = floors.filter((f) => f.restaurantId === restaurantId);
-  const availableTables = tables.filter((t) => t.restaurantId === restaurantId && (floorId ? t.floorId === floorId : true));
+  const selectedFloorObj = floors.find((f) => f.id === floorId || f.index === floorId);
+  const availableTables = tables.filter(
+    (t) =>
+      t.restaurantId === restaurantId &&
+      (floorId
+        ? t.floorId === floorId || (selectedFloorObj && t.floorId === selectedFloorObj.index)
+        : true)
+  );
 
   // Available foods filter
   const filteredFoods = foods.filter((f) => {
-    if (f.status !== 'AVAILABLE') return false;
+    if (f.status !== 'ACTIVE') return false;
     const matchCategory = selectedCategoryId === 'ALL' || f.categoryId === selectedCategoryId;
     const matchSearch = f.name.toLowerCase().includes(searchQuery.toLowerCase());
     return matchCategory && matchSearch;
@@ -127,7 +145,7 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
     return cartItems.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
 
@@ -141,24 +159,34 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
       return;
     }
 
-    addOrder(
-      {
+    setIsSubmitting(true);
+    try {
+      const result = await createOrder({
         customerName: customerName.trim() || 'Khách ăn tại bàn',
-        customerPhone: customerPhone.trim() || 'Chưa cập nhật',
+        customerPhone: customerPhone.trim() || '0900000000',
         restaurantId,
         floorId,
         tableId,
-        status: initialOrderStatus,
-      },
-      cartItems.map((item) => ({
-        foodId: item.foodId,
-        foodName: item.foodName,
-        currentPrice: item.currentPrice,
-        quantity: item.quantity,
-      }))
-    );
+        totalPrice: calculateTotal(),
+        foods: cartItems.map((item) => ({
+          id: item.foodId,
+          foodName: item.foodName,
+          currentPrice: item.currentPrice,
+          quantity: item.quantity,
+        })),
+      });
 
-    onClose();
+      if (!result.success) {
+        setErrorMsg(result.message || 'Tạo đơn đặt món thất bại từ API.');
+        return;
+      }
+
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Lỗi kết nối máy chủ khi tạo đơn hàng.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -171,9 +199,9 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
               <ShoppingBag className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold tracking-tight">Tạo đơn đặt món mới (Order POS)</h2>
+              <h2 className="text-base font-bold tracking-tight">Tạo đơn đặt món mới (POST /order/api/order)</h2>
               <p className="text-xs text-slate-300">
-                Lập đơn tại bàn, chọn vị trí và danh sách món ăn
+                Gửi yêu cầu OrderCreateRequest trực tiếp tới backend API
               </p>
             </div>
           </div>
@@ -188,7 +216,7 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
 
         {/* Modal Body: Split into Left Form + Menu Selector & Right Cart Sidebar */}
         <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-          {/* Left Column: Location & Menu Picker (8 cols) */}
+          {/* Left Column: Location & Menu Picker (7 cols) */}
           <div className="lg:col-span-7 p-5 overflow-y-auto space-y-5 bg-slate-50/50">
             {/* Step 1: Location & Customer Details */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-4">
@@ -233,7 +261,7 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
                   >
                     {availableFloors.map((f) => (
                       <option key={f.id} value={f.id}>
-                        {f.name}
+                        {f.name || `Tầng ${f.index}`}
                       </option>
                     ))}
                   </select>
@@ -259,7 +287,7 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
               </div>
 
               {/* Customer Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                     Tên khách hàng
@@ -290,20 +318,6 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
                       className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     />
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Trạng thái khởi tạo
-                  </label>
-                  <select
-                    value={initialOrderStatus}
-                    onChange={(e) => setInitialOrderStatus(e.target.value as OrderStatus)}
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  >
-                    <option value="WAITING">WAITING (Chờ xác nhận)</option>
-                    <option value="PENDING">PENDING (Đang phục vụ)</option>
-                  </select>
                 </div>
               </div>
             </div>
@@ -514,17 +528,23 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 font-semibold text-slate-700 text-xs transition-colors cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 font-semibold text-slate-700 text-xs transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Hủy bỏ
                 </button>
                 <button
                   type="button"
                   onClick={handleSubmit}
-                  className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5 cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all shadow-md shadow-blue-500/20 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <Check className="w-4 h-4" />
-                  <span>Xác nhận tạo đơn</span>
+                  {isSubmitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Check className="w-4 h-4" />
+                  )}
+                  <span>Xác nhận gửi đơn</span>
                 </button>
               </div>
             </div>

@@ -1,9 +1,10 @@
 import React from 'react';
 import { X, Printer, ChefHat } from 'lucide-react';
-import type { FoodOrderWithDetails } from '../../types/order';
+import type { FoodOrderDto } from '../../services/kitchenApi';
+import { useRestaurant } from '../../context/RestaurantContext';
 
 interface KitchenTicketPrintModalProps {
-  foodOrder: FoodOrderWithDetails;
+  foodOrder: FoodOrderDto;
   onClose: () => void;
 }
 
@@ -11,9 +12,32 @@ export const KitchenTicketPrintModal: React.FC<KitchenTicketPrintModalProps> = (
   foodOrder,
   onClose,
 }) => {
+  const { restaurants, floors, tables } = useRestaurant();
+
   const handlePrint = () => {
     window.print();
   };
+
+  const restaurantName =
+    restaurants.find((r) => r.id === foodOrder.restaurantId)?.name || `Nhà hàng #${foodOrder.restaurantId}`;
+
+  const tableObj = tables.find((t) => t.id === foodOrder.tableId);
+  const tableName = tableObj
+    ? tableObj.index !== undefined && tableObj.index !== null
+      ? `Bàn ${tableObj.index}`
+      : tableObj.tableNumber
+      ? `Bàn ${tableObj.tableNumber}`
+      : `Bàn ${foodOrder.tableId}`
+    : `Bàn ${foodOrder.tableId}`;
+
+  const floorObj = floors.find((f) => f.id === foodOrder.floorId || f.index === foodOrder.floorId);
+  const floorName = floorObj
+    ? floorObj.index !== undefined && floorObj.index !== null
+      ? `Tầng ${floorObj.index}`
+      : floorObj.name || `Tầng ${foodOrder.floorId}`
+    : `Tầng ${foodOrder.floorId}`;
+
+  const details = foodOrder.lDetailDtos || [];
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
@@ -27,7 +51,7 @@ export const KitchenTicketPrintModal: React.FC<KitchenTicketPrintModalProps> = (
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1 rounded-lg"
+            className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -42,7 +66,7 @@ export const KitchenTicketPrintModal: React.FC<KitchenTicketPrintModalProps> = (
                 <ChefHat className="w-4 h-4" />
                 <span>PHIẾU CHẾ BIẾN BẾP</span>
               </div>
-              <p className="font-bold text-xs">=== {foodOrder.restaurantName} ===</p>
+              <p className="font-bold text-xs">=== {restaurantName} ===</p>
               <p className="text-[11px] text-slate-500">
                 Mã phiếu bếp: <span className="font-bold text-slate-900">#FO-{foodOrder.id}</span>
               </p>
@@ -54,16 +78,20 @@ export const KitchenTicketPrintModal: React.FC<KitchenTicketPrintModalProps> = (
             {/* Table & Time */}
             <div className="border-b border-dashed border-slate-300 pb-3 space-y-1">
               <div className="flex justify-between items-center text-sm font-black">
-                <span>{foodOrder.tableName}</span>
-                <span>{foodOrder.floorName}</span>
+                <span>{tableName}</span>
+                <span>{floorName}</span>
               </div>
               <div className="flex justify-between text-[10px] text-slate-500">
                 <span>Giờ tạo phiếu:</span>
-                <span>{new Date(foodOrder.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-              </div>
-              <div className="flex justify-between text-[10px] text-slate-500">
-                <span>Khách hàng:</span>
-                <span className="font-semibold text-slate-800">{foodOrder.customerName}</span>
+                <span>
+                  {foodOrder.createdAt
+                    ? new Date(foodOrder.createdAt).toLocaleTimeString('vi-VN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })
+                    : 'N/A'}
+                </span>
               </div>
             </div>
 
@@ -74,7 +102,7 @@ export const KitchenTicketPrintModal: React.FC<KitchenTicketPrintModalProps> = (
                 <span>S.Lượng</span>
               </div>
 
-              {foodOrder.details.map((item, idx) => (
+              {details.map((item, idx) => (
                 <div key={idx} className="flex justify-between items-start text-xs font-bold gap-2">
                   <span className="text-slate-900 flex-1">{item.foodName}</span>
                   <span className="text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded text-xs font-black">
@@ -114,3 +142,4 @@ export const KitchenTicketPrintModal: React.FC<KitchenTicketPrintModalProps> = (
     </div>
   );
 };
+

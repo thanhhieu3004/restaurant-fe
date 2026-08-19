@@ -99,11 +99,17 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
           updatedAt: tableData.updatedAt || new Date().toISOString(),
         };
 
+        const tableNum =
+          tableData.index !== undefined && tableData.index !== null
+            ? String(tableData.index)
+            : (tableData.tableNumber || '1');
+
         const tbl: Table = {
           id: tableData.id,
           restaurantId: tableData.restaurantId,
           floorId: tableData.floorId,
-          tableNumber: tableData.tableNumber,
+          index: tableData.index,
+          tableNumber: tableNum,
           qrCode: tableData.qrCode,
           status: (tableData.status as TableStatus) || 'EMPTY',
           maxPerson: tableData.maxPerson || 4,

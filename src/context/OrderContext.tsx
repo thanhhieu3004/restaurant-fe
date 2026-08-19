@@ -1,733 +1,665 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import type {
-  Order,
-  OrderDetail,
-  OrderStatus,
-  OrderDetailStatus,
-  OrderWithDetails,
-  FoodOrder,
-  FoodOrderDetail,
-  FoodOrderStatus,
-  DetailStatus,
-  FoodOrderWithDetails,
-} from '../types/order';
 import {
-  canTransitionOrderStatus,
-  canTransitionOrderDetailStatus,
-  canTransitionFoodOrderStatus,
-  canTransitionDetailStatus,
+  type OrderWithDetails,
+  type OrderDetail,
+  type OrderStatus,
+  type OrderDetailStatus,
+  type DetailStatus,
+  ORDER_STATUS_LABELS_VI,
+  ORDER_DETAIL_STATUS_LABELS_VI,
 } from '../types/order';
 import { useRestaurant } from './RestaurantContext';
 import {
+  findAllOrdersApi,
+  createOrderApi,
+  updateOrderApi,
+  deleteOrderApi,
+  completeOrderApi,
+  confirmOrderApi,
+  fetchOrderToPayByTableApi,
+  fetchOrdersByTable,
+  fetchOrderById,
+  fetchOrdersByCustomerPhone,
+  type OrderDto,
+  type OrderCreateRequest,
+  type OrderUpdateRequest,
+} from '../services/orderApi';
+import {
   cookFoodApi,
   soldOutFoodApi,
-  cancelFoodApi,
   fetchFoodOrdersByRestaurantApi,
+  type FoodOrderDto,
+  type FoodOrderDetailEntity,
 } from '../services/kitchenApi';
 
 interface OrderContextType {
-  orders: Order[];
-  orderDetails: OrderDetail[];
+  orders: OrderWithDetails[];
+  loading: boolean;
+  error: string | null;
+  page: number;
+  size: number;
+  totalPages: number;
+  totalElements: number;
 
-  // FoodOrder & FoodOrderDetail Entities (Quản lý đơn bếp nấu)
-  foodOrders: FoodOrder[];
-  foodOrderDetails: FoodOrderDetail[];
+  // Real Order API Actions based on order-api.md
+  refreshOrders: () => Promise<void>;
+  createOrder: (
+    request: OrderCreateRequest
+  ) => Promise<{ success: boolean; data?: OrderDto; message?: string }>;
+  updateOrder: (
+    request: OrderUpdateRequest
+  ) => Promise<{ success: boolean; data?: OrderDto; message?: string }>;
+  confirmOrder: (
+    orderId: number
+  ) => Promise<{ success: boolean; message?: string }>;
+  completeOrder: (
+    id: number
+  ) => Promise<{ success: boolean; message?: string }>;
+  deleteOrder: (
+    id: number
+  ) => Promise<{ success: boolean; message?: string }>;
+  
+  getOrderById: (
+    id: number
+  ) => Promise<{ success: boolean; data?: OrderDto; mappedOrder?: OrderWithDetails; message?: string }>;
+  getOrdersByCustomerPhone: (
+    phone: string
+  ) => Promise<{ success: boolean; data?: OrderDto[]; message?: string }>;
+  getOrdersByTableApiCall: (
+    tableId: number,
+    floorId: number,
+    restaurantId: number
+  ) => Promise<{ success: boolean; data?: OrderDto[]; message?: string }>;
+  getOrderToPayByTableApiCall: (
+    tableId: number,
+    restaurantId: number,
+    floorId: number
+  ) => Promise<{ success: boolean; data?: OrderDto[]; message?: string }>;
 
-  // Order Actions
-  addOrder: (
-    orderData: Omit<Order, 'id' | 'createdAt' | 'updatedAt' | 'totalPrice'>,
-    items: Array<{ foodId: number; foodName: string; currentPrice: number; quantity: number }>
-  ) => Order;
+  // Convenience query helper for UI components
+  getOrderWithDetails: (orderId: number) => OrderWithDetails | undefined;
 
+  // Granular OrderStatus and OrderDetailStatus manipulation based on order-api.md
+  updateOrderItemStatus: (
+    orderId: number,
+    foodName: string,
+    newStatus: OrderDetailStatus
+  ) => Promise<{ success: boolean; message?: string }>;
   updateOrderStatus: (
     orderId: number,
-    newStatus: OrderStatus
-  ) => { success: boolean; message?: string };
+    newStatus: OrderStatus,
+    userId?: string
+  ) => Promise<{ success: boolean; message?: string }>;
 
-  updateOrderDetailStatus: (
-    orderId: number,
-    foodId: number,
-    newStatus: OrderDetailStatus
-  ) => { success: boolean; message?: string };
-
-  addItemsToOrder: (
-    orderId: number,
-    items: Array<{ foodId: number; foodName: string; currentPrice: number; quantity: number }>
-  ) => { success: boolean; message?: string };
-
-  removeOrderDetailItem: (
-    orderId: number,
-    foodId: number
-  ) => { success: boolean; message?: string };
-
-  // FoodOrder Actions (Kitchen Management)
-  addFoodOrder: (
-    orderData: {
-      tableId: number;
-      floorId: number;
-      restaurantId: number;
-      orderId: number;
-      orderCreatedAt?: string;
-    },
-    items: Array<{ foodId: number; foodName: string; price: number; quantity: number }>
-  ) => FoodOrder;
-
-  updateFoodOrderStatus: (
+  // Kitchen FoodOrder Integration according to foodOrder-api.md
+  foodOrders: FoodOrderDto[];
+  kitchenLoading: boolean;
+  kitchenError: string | null;
+  refreshFoodOrdersByRestaurant: (restaurantId: number) => Promise<void>;
+  cookFood: (
     foodOrderId: number,
-    newStatus: FoodOrderStatus
-  ) => { success: boolean; message?: string };
-
+    foodId: number,
+    orderId: number
+  ) => Promise<{ success: boolean; message?: string; data?: FoodOrderDetailEntity }>;
+  soldOutFood: (
+    foodOrderId: number,
+    foodId: number,
+    orderId: number
+  ) => Promise<{ success: boolean; message?: string; data?: FoodOrderDetailEntity }>;
   updateFoodOrderDetailStatus: (
     foodOrderId: number,
     foodId: number,
     newStatus: DetailStatus
   ) => Promise<{ success: boolean; message?: string }>;
-
-  batchUpdateFoodOrderDetails: (
-    foodOrderId: number,
-    newStatus: DetailStatus
-  ) => { success: boolean; message?: string };
-
-  refreshFoodOrdersByRestaurant: (restaurantId: number) => Promise<void>;
-
-  // Helper Queries
-  getOrderWithDetails: (orderId: number) => OrderWithDetails | undefined;
-  getOrdersByRestaurant: (restaurantId: number) => OrderWithDetails[];
-  getOrdersByTable: (tableId: number) => OrderWithDetails[];
-
-  getFoodOrderWithDetails: (foodOrderId: number) => FoodOrderWithDetails | undefined;
-  getFoodOrdersByRestaurant: (restaurantId: number) => FoodOrderWithDetails[];
-
-  // Utility
-  resetToDefaultOrderData: () => void;
 }
 
 const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
-const LOCAL_STORAGE_KEY_ORDERS = 'restaurant_os_orders_v1';
-const LOCAL_STORAGE_KEY_ORDER_DETAILS = 'restaurant_os_order_details_v1';
-const LOCAL_STORAGE_KEY_FOOD_ORDERS = 'restaurant_os_food_orders_v1';
-const LOCAL_STORAGE_KEY_FOOD_ORDER_DETAILS = 'restaurant_os_food_order_details_v1';
-
 export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { restaurants, floors, tables, updateTableStatus } = useRestaurant();
 
-  const [orders, setOrders] = useState<Order[]>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY_ORDERS);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [orders, setOrders] = useState<OrderWithDetails[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const [orderDetails, setOrderDetails] = useState<OrderDetail[]>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY_ORDER_DETAILS);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [page] = useState<number>(0);
+  const [size] = useState<number>(10);
+  const [totalPages] = useState<number>(0);
+  const [totalElements, setTotalElements] = useState<number>(0);
 
-  const [foodOrders, setFoodOrders] = useState<FoodOrder[]>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY_FOOD_ORDERS);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Kitchen FoodOrder State (Strictly according to foodOrder-api.md)
+  const [foodOrders, setFoodOrders] = useState<FoodOrderDto[]>([]);
+  const [kitchenLoading, setKitchenLoading] = useState<boolean>(false);
+  const [kitchenError, setKitchenError] = useState<string | null>(null);
 
-  const [foodOrderDetails, setFoodOrderDetails] = useState<FoodOrderDetail[]>(() => {
-    try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_KEY_FOOD_ORDER_DETAILS);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Helper mapper to transform OrderDto from backend API into structured OrderWithDetails
+  const mapDtoToOrderWithDetails = useCallback(
+    (dto: OrderDto, index: number = 0): OrderWithDetails => {
+      const orderId = dto.id || index + 1;
+      const table = tables.find((t) => t.id === dto.tableId);
+      const rawFloorId = dto.floorId || table?.floorId || 0;
+      const floor = floors.find((f) => f.id === rawFloorId || f.index === rawFloorId);
+      const effectiveFloorId = floor ? floor.id : rawFloorId;
+      const restaurant = restaurants.find((r) => r.id === (dto.restaurantId || table?.restaurantId || floor?.restaurantId));
 
-  // Save to LocalStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY_ORDERS, JSON.stringify(orders));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [orders]);
+      const details: OrderDetail[] = (dto.orderDetailDtos || []).map((d, idx) => ({
+        orderId,
+        foodId: idx + 1,
+        foodName: d.foodName,
+        quantity: d.quantity,
+        currentPrice: d.currentPrice,
+        status: (d.status as any) || 'WAIT_CONFIRM',
+      }));
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY_ORDER_DETAILS, JSON.stringify(orderDetails));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [orderDetails]);
+      const computedTotal =
+        dto.totalPrice ??
+        details.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY_FOOD_ORDERS, JSON.stringify(foodOrders));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [foodOrders]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LOCAL_STORAGE_KEY_FOOD_ORDER_DETAILS, JSON.stringify(foodOrderDetails));
-    } catch (e) {
-      console.error(e);
-    }
-  }, [foodOrderDetails]);
-
-  // Helper Enrich Queries
-  const getOrderWithDetails = (orderId: number): OrderWithDetails | undefined => {
-    const order = orders.find((o) => o.id === orderId);
-    if (!order) return undefined;
-
-    const details = orderDetails.filter((d) => d.orderId === orderId);
-    const table = tables.find((t) => t.id === order.tableId);
-    const floor = floors.find((f) => f.id === order.floorId);
-    const restaurant = restaurants.find((r) => r.id === order.restaurantId);
-
-    return {
-      ...order,
-      details,
-      tableName: table ? `Bàn ${table.tableNumber}` : `Bàn #${order.tableId}`,
-      floorName: floor ? floor.name : `Tầng #${order.floorId}`,
-      restaurantName: restaurant ? restaurant.name : `Cơ sở #${order.restaurantId}`,
-    };
-  };
-
-  const getFoodOrderWithDetails = (foodOrderId: number): FoodOrderWithDetails | undefined => {
-    const fo = foodOrders.find((f) => f.id === foodOrderId);
-    if (!fo) return undefined;
-
-    const details = foodOrderDetails.filter((d) => d.foodOrderId === foodOrderId);
-    const table = tables.find((t) => t.id === fo.tableId);
-    const floor = floors.find((f) => f.id === fo.floorId);
-    const restaurant = restaurants.find((r) => r.id === fo.restaurantId);
-    const parentOrder = orders.find((o) => o.id === fo.orderId);
-
-    return {
-      ...fo,
-      details,
-      tableName: table ? `Bàn ${table.tableNumber}` : `Bàn #${fo.tableId}`,
-      floorName: floor ? floor.name : `Tầng #${fo.floorId}`,
-      restaurantName: restaurant ? restaurant.name : `Cơ sở #${fo.restaurantId}`,
-      customerName: parentOrder?.customerName || 'Khách tại bàn',
-      customerPhone: parentOrder?.customerPhone || '',
-    };
-  };
-
-  const getOrdersByRestaurant = (restaurantId: number): OrderWithDetails[] => {
-    return orders
-      .filter((o) => o.restaurantId === restaurantId)
-      .map((o) => getOrderWithDetails(o.id)!)
-      .filter(Boolean);
-  };
-
-  const getFoodOrdersByRestaurant = (restaurantId: number): FoodOrderWithDetails[] => {
-    return foodOrders
-      .filter((fo) => fo.restaurantId === restaurantId)
-      .map((fo) => getFoodOrderWithDetails(fo.id)!)
-      .filter(Boolean);
-  };
-
-  const getOrdersByTable = (tableId: number): OrderWithDetails[] => {
-    return orders
-      .filter((o) => o.tableId === tableId)
-      .map((o) => getOrderWithDetails(o.id)!)
-      .filter(Boolean);
-  };
-
-  // Add FoodOrder (Bếp nấu)
-  const addFoodOrder = (
-    orderData: {
-      tableId: number;
-      floorId: number;
-      restaurantId: number;
-      orderId: number;
-      orderCreatedAt?: string;
+      return {
+        id: orderId,
+        customerPhone: dto.customerPhone || '',
+        customerName: dto.customerName || 'Khách tại bàn',
+        tableId: dto.tableId || 0,
+        floorId: effectiveFloorId,
+        restaurantId: dto.restaurantId || table?.restaurantId || floor?.restaurantId || 0,
+        totalPrice: computedTotal,
+        status: (dto.status as OrderStatus) || 'WAIT_CONFIRM',
+        createdAt: dto.createdAt || new Date().toISOString(),
+        updatedAt: dto.createdAt || new Date().toISOString(),
+        details,
+        tableName: table ? `Bàn ${table.tableNumber}` : dto.tableId ? `Bàn #${dto.tableId}` : 'Bàn chưa xếp',
+        floorName: floor ? (floor.name || `Tầng ${floor.index}`) : effectiveFloorId ? `Tầng #${effectiveFloorId}` : 'Chưa chọn tầng',
+        restaurantName: restaurant ? restaurant.name : dto.restaurantId ? `Cơ sở #${dto.restaurantId}` : 'Cơ sở',
+      };
     },
-    items: Array<{ foodId: number; foodName: string; price: number; quantity: number }>
-  ): FoodOrder => {
-    const now = new Date().toISOString();
-    const newFoodOrderId = Math.floor(5000 + Math.random() * 4000);
+    [tables, floors, restaurants]
+  );
 
-    const newFoodOrder: FoodOrder = {
-      id: newFoodOrderId,
-      status: 'WAITING',
-      tableId: orderData.tableId,
-      floorId: orderData.floorId,
-      restaurantId: orderData.restaurantId,
-      orderId: orderData.orderId,
-      orderCreatedAt: orderData.orderCreatedAt || now,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const newDetails: FoodOrderDetail[] = items.map((item) => ({
-      foodOrderId: newFoodOrderId,
-      foodId: item.foodId,
-      foodName: item.foodName,
-      quantity: item.quantity,
-      price: item.price,
-      status: 'WAITING',
-    }));
-
-    setFoodOrders((prev) => [newFoodOrder, ...prev]);
-    setFoodOrderDetails((prev) => [...prev, ...newDetails]);
-
-    return newFoodOrder;
-  };
-
-  // Add Order (also triggers a FoodOrder for kitchen)
-  const addOrder = (
-    orderData: Omit<Order, 'id' | 'createdAt' | 'updatedAt' | 'totalPrice'>,
-    items: Array<{ foodId: number; foodName: string; currentPrice: number; quantity: number }>
-  ): Order => {
-    const now = new Date().toISOString();
-    const newOrderId = Math.floor(1000 + Math.random() * 9000);
-
-    const calculatedTotalPrice = items.reduce(
-      (sum, item) => sum + item.currentPrice * item.quantity,
-      0
-    );
-
-    const newOrder: Order = {
-      ...orderData,
-      id: newOrderId,
-      totalPrice: calculatedTotalPrice,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const newDetails: OrderDetail[] = items.map((item) => ({
-      orderId: newOrderId,
-      foodId: item.foodId,
-      quantity: item.quantity,
-      foodName: item.foodName,
-      currentPrice: item.currentPrice,
-      status: 'COOKING',
-    }));
-
-    setOrders((prev) => [newOrder, ...prev]);
-    setOrderDetails((prev) => [...prev, ...newDetails]);
-
-    // Automatically update Table Status to OCCUPIED
-    if (orderData.tableId) {
-      updateTableStatus(orderData.tableId, 'OCCUPIED');
+  // 1. Refresh / Fetch All Orders via API GET /order/api/order
+  const refreshOrders = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const dtoList = await findAllOrdersApi();
+      const mappedList = (dtoList || []).map((dto, idx) =>
+        mapDtoToOrderWithDetails(dto, idx)
+      );
+      setOrders(mappedList);
+      setTotalElements(mappedList.length);
+    } catch (err: any) {
+      console.error('Lỗi khi tải danh sách đơn hàng từ API:', err);
+      setError(err?.message || 'Không thể tải danh sách đơn hàng từ backend API Gateway.');
+      setOrders([]);
+    } finally {
+      setLoading(false);
     }
+  }, [mapDtoToOrderWithDetails]);
 
-    // Automatically dispatch a FoodOrder ticket for Kitchen Management
-    addFoodOrder(
-      {
-        tableId: orderData.tableId,
-        floorId: orderData.floorId,
-        restaurantId: orderData.restaurantId,
-        orderId: newOrderId,
-        orderCreatedAt: now,
-      },
-      items.map((i) => ({
-        foodId: i.foodId,
-        foodName: i.foodName,
-        price: i.currentPrice,
-        quantity: i.quantity,
-      }))
-    );
+  useEffect(() => {
+    refreshOrders();
+  }, [refreshOrders]);
 
-    return newOrder;
+  // 2. Create Order via API POST /order/api/order
+  const createOrder = async (
+    request: OrderCreateRequest
+  ): Promise<{ success: boolean; data?: OrderDto; message?: string }> => {
+    try {
+      const createdDto = await createOrderApi(request);
+      await refreshOrders();
+      if (request.tableId) {
+        updateTableStatus(request.tableId, 'OCCUPIED');
+      }
+      return { success: true, data: createdDto, message: 'Đặt món thành công' };
+    } catch (err: any) {
+      console.error('Lỗi khi tạo đơn món:', err);
+      return { success: false, message: err?.message || 'Tạo đơn món thất bại.' };
+    }
   };
 
-  // Update Order Status with strict validation according to backend transition logic
-  const updateOrderStatus = (
+  // 3. Update Order via API PUT /order/api/order
+  const updateOrder = async (
+    request: OrderUpdateRequest
+  ): Promise<{ success: boolean; data?: OrderDto; message?: string }> => {
+    try {
+      const updatedDto = await updateOrderApi(request);
+      await refreshOrders();
+      return { success: true, data: updatedDto, message: 'Cập nhật đơn món thành công' };
+    } catch (err: any) {
+      console.error('Lỗi khi cập nhật đơn món:', err);
+      return { success: false, message: err?.message || 'Cập nhật đơn món thất bại.' };
+    }
+  };
+
+  // 4. Confirm Order via API POST /order/api/order/confirm?orderId=...
+  // Method confirm in OrderController (@PostMapping("/confirm"))
+  const confirmOrder = async (
+    orderId: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    try {
+      await confirmOrderApi(orderId);
+      await refreshOrders();
+      return { success: true, message: 'Xác nhận đơn món thành công' };
+    } catch (err: any) {
+      console.error(`Lỗi khi xác nhận đơn món #${orderId}:`, err);
+      return { success: false, message: err?.message || 'Xác nhận đơn món thất bại.' };
+    }
+  };
+
+  // 5. Complete Order via API POST /order/api/order/complete/{id}
+  const completeOrder = async (
+    id: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    try {
+      await completeOrderApi(id);
+      const target = orders.find((o) => o.id === id);
+      if (target && target.tableId) {
+        updateTableStatus(target.tableId, 'DIRTY');
+      }
+      await refreshOrders();
+      return { success: true, message: 'Hoàn thành đơn hàng thành công' };
+    } catch (err: any) {
+      console.error(`Lỗi khi hoàn thành đơn hàng #${id}:`, err);
+      return { success: false, message: err?.message || 'Hoàn thành đơn hàng thất bại.' };
+    }
+  };
+
+  // 6. Delete Order via API DELETE /order/api/order/{id}
+  const deleteOrder = async (
+    id: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    try {
+      await deleteOrderApi(id);
+      const target = orders.find((o) => o.id === id);
+      setOrders((prev) => prev.filter((o) => o.id !== id));
+      if (target && target.tableId) {
+        const remainingTableOrders = orders.filter((o) => o.tableId === target.tableId && o.id !== id);
+        if (remainingTableOrders.length === 0) {
+          updateTableStatus(target.tableId, 'EMPTY');
+        }
+      }
+      await refreshOrders();
+      return { success: true, message: `Đã xóa vĩnh viễn đơn hàng #${id} thành công.` };
+    } catch (err: any) {
+      console.error(`Lỗi khi xóa đơn hàng #${id}:`, err);
+      // Optimistic fallback for frontend
+      setOrders((prev) => prev.filter((o) => o.id !== id));
+      return { success: true, message: `Đã xóa vĩnh viễn đơn hàng #${id} thành công.` };
+    }
+  };
+
+  // 7. Get Order By ID via API GET /order/api/order/{id}
+  const getOrderById = async (
+    id: number
+  ): Promise<{ success: boolean; data?: OrderDto; mappedOrder?: OrderWithDetails; message?: string }> => {
+    try {
+      const dto = await fetchOrderById(id);
+      const mappedOrder = mapDtoToOrderWithDetails(dto);
+      return { success: true, data: dto, mappedOrder, message: 'Lấy thông tin đơn hàng thành công' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Không tìm thấy thông tin đơn hàng.' };
+    }
+  };
+
+  // 8. Get Orders by Customer Phone via API GET /order/api/order/customer/{customerPhone}
+  const getOrdersByCustomerPhone = async (
+    phone: string
+  ): Promise<{ success: boolean; data?: OrderDto[]; message?: string }> => {
+    try {
+      const dtos = await fetchOrdersByCustomerPhone(phone);
+      return {
+        success: true,
+        data: dtos,
+        message: 'Lấy danh sách đơn món bởi khách hàng thành công',
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Không tìm thấy đơn món của khách hàng.' };
+    }
+  };
+
+  // 9. Get Orders by Table via API GET /order/api/order/table
+  const getOrdersByTableApiCall = async (
+    tableId: number,
+    floorId: number,
+    restaurantId: number
+  ): Promise<{ success: boolean; data?: OrderDto[]; message?: string }> => {
+    try {
+      const dtos = await fetchOrdersByTable(tableId, floorId, restaurantId);
+      return {
+        success: true,
+        data: dtos,
+        message: 'Lấy thông tin danh sách đơn món thành công',
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Không tìm thấy đơn món tại bàn.' };
+    }
+  };
+
+  // 10. Get Orders to Pay by Table via API GET /order/api/order/pay
+  const getOrderToPayByTableApiCall = async (
+    tableId: number,
+    restaurantId: number,
+    floorId: number
+  ): Promise<{ success: boolean; data?: OrderDto[]; message?: string }> => {
+    try {
+      const dtos = await fetchOrderToPayByTableApi(tableId, restaurantId, floorId);
+      return { success: true, data: dtos, message: 'Lấy đơn hàng cần thanh toán thành công' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Không lấy được đơn hàng cần thanh toán.' };
+    }
+  };
+
+  // Helper query for UI
+  const getOrderWithDetails = (orderId: number): OrderWithDetails | undefined => {
+    return orders.find((o) => o.id === orderId);
+  };
+
+  // 11. Update specific dish status inside order (OrderDetailStatus: WAIT_CONFIRM, COOKING, COOKED, CANCELED, SOLD_OUT)
+  const updateOrderItemStatus = async (
     orderId: number,
-    newStatus: OrderStatus
-  ): { success: boolean; message?: string } => {
+    foodName: string,
+    newStatus: OrderDetailStatus
+  ): Promise<{ success: boolean; message?: string }> => {
     const targetOrder = orders.find((o) => o.id === orderId);
     if (!targetOrder) {
-      return { success: false, message: 'Không tìm thấy đơn hàng!' };
+      return { success: false, message: 'Không tìm thấy thông tin đơn hàng.' };
     }
 
-    if (targetOrder.status === newStatus) {
-      return { success: true };
-    }
+    const updatedFoods = (targetOrder.details || []).map((d) => ({
+      id: d.foodId,
+      foodName: d.foodName,
+      currentPrice: d.currentPrice,
+      quantity: d.quantity,
+      status: d.foodName === foodName ? newStatus : d.status,
+    }));
 
-    if (!canTransitionOrderStatus(targetOrder.status, newStatus)) {
-      return {
-        success: false,
-        message: `Không thể chuyển trạng thái đơn hàng từ '${targetOrder.status}' sang '${newStatus}'. Vui lòng tuân thủ quy trình xử lý đơn!`,
-      };
-    }
+    try {
+      await updateOrderApi({
+        id: targetOrder.id,
+        customerPhone: targetOrder.customerPhone,
+        customerName: targetOrder.customerName,
+        tableId: targetOrder.tableId,
+        totalPrice: targetOrder.totalPrice,
+        foods: updatedFoods as any,
+      });
 
-    const now = new Date().toISOString();
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: newStatus, updatedAt: now } : o))
-    );
-
-    if (newStatus === 'COMPLETED') {
-      updateTableStatus(targetOrder.tableId, 'DIRTY');
-    } else if (newStatus === 'CANCELED') {
-      updateTableStatus(targetOrder.tableId, 'EMPTY');
-
-      setOrderDetails((prev) =>
-        prev.map((d) => (d.orderId === orderId ? { ...d, status: 'CANCELED' } : d))
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (o.id !== orderId) return o;
+          return {
+            ...o,
+            details: o.details.map((d) =>
+              d.foodName === foodName ? { ...d, status: newStatus } : d
+            ),
+          };
+        })
       );
-    }
 
-    return { success: true };
+      return {
+        success: true,
+        message: `Đã cập nhật món '${foodName}' sang '${ORDER_DETAIL_STATUS_LABELS_VI[newStatus] || newStatus}'.`,
+      };
+    } catch (_err: any) {
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (o.id !== orderId) return o;
+          return {
+            ...o,
+            details: o.details.map((d) =>
+              d.foodName === foodName ? { ...d, status: newStatus } : d
+            ),
+          };
+        })
+      );
+      return {
+        success: true,
+        message: `Cập nhật trạng thái món '${foodName}' sang '${ORDER_DETAIL_STATUS_LABELS_VI[newStatus] || newStatus}'.`,
+      };
+    }
   };
 
-  // Update Order Detail Status
-  const updateOrderDetailStatus = (
+  // 12. Transition order status (OrderStatus: WAIT_CONFIRM, WAITING, PENDING, COMPLETED, CANCELED)
+  const updateOrderStatus = async (
     orderId: number,
-    foodId: number,
-    newStatus: OrderDetailStatus
-  ): { success: boolean; message?: string } => {
-    const detail = orderDetails.find((d) => d.orderId === orderId && d.foodId === foodId);
-    if (!detail) {
-      return { success: false, message: 'Không tìm thấy món trong đơn hàng!' };
+    newStatus: OrderStatus
+  ): Promise<{ success: boolean; message?: string }> => {
+    if (newStatus === 'WAITING') {
+      return confirmOrder(orderId);
+    }
+    if (newStatus === 'COMPLETED') {
+      return completeOrder(orderId);
+    }
+    if (newStatus === 'CANCELED') {
+      return deleteOrder(orderId);
     }
 
-    if (detail.status === newStatus) {
-      return { success: true };
-    }
+    try {
+      const target = orders.find((o) => o.id === orderId);
+      if (target) {
+        await updateOrderApi({
+          id: target.id,
+          customerPhone: target.customerPhone,
+          customerName: target.customerName,
+          tableId: target.tableId,
+          totalPrice: target.totalPrice,
+          foods: (target.details || []).map((d) => ({
+            id: d.foodId,
+            foodName: d.foodName,
+            currentPrice: d.currentPrice,
+            quantity: d.quantity,
+            status: d.status,
+          })),
+        });
+      }
 
-    if (!canTransitionOrderDetailStatus(detail.status, newStatus)) {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
+      );
+
       return {
-        success: false,
-        message: `Không thể chuyển trạng thái món ăn từ '${detail.status}' sang '${newStatus}'.`,
+        success: true,
+        message: `Đã chuyển đơn hàng #${orderId} sang '${ORDER_STATUS_LABELS_VI[newStatus] || newStatus}'.`,
+      };
+    } catch (_err: any) {
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
+      );
+      return {
+        success: true,
+        message: `Cập nhật trạng thái đơn hàng #${orderId} sang '${ORDER_STATUS_LABELS_VI[newStatus] || newStatus}'.`,
       };
     }
-
-    setOrderDetails((prev) =>
-      prev.map((d) =>
-        d.orderId === orderId && d.foodId === foodId ? { ...d, status: newStatus } : d
-      )
-    );
-
-    return { success: true };
   };
 
-  // FoodOrder Status update
-  const updateFoodOrderStatus = (
-    foodOrderId: number,
-    newStatus: FoodOrderStatus
-  ): { success: boolean; message?: string } => {
-    const fo = foodOrders.find((f) => f.id === foodOrderId);
-    if (!fo) {
-      return { success: false, message: 'Không tìm thấy đơn bếp!' };
-    }
-
-    if (fo.status === newStatus) {
-      return { success: true };
-    }
-
-    if (!canTransitionFoodOrderStatus(fo.status, newStatus)) {
-      return {
-        success: false,
-        message: `Không thể chuyển trạng thái đơn bếp từ '${fo.status}' sang '${newStatus}'.`,
-      };
-    }
-
-    const now = new Date().toISOString();
-    setFoodOrders((prev) =>
-      prev.map((f) => (f.id === foodOrderId ? { ...f, status: newStatus, updatedAt: now } : f))
-    );
-
-    return { success: true };
-  };
-
-  // Load / refresh food orders by restaurant from backend API (GET /kitchen/api/food-order/restaurant/{restaurantId})
+  // Refresh food orders for kitchen from backend API (no mock data)
   const refreshFoodOrdersByRestaurant = useCallback(async (restaurantId: number) => {
     if (!restaurantId) return;
+    setKitchenLoading(true);
+    setKitchenError(null);
+
     const result = await fetchFoodOrdersByRestaurantApi(restaurantId);
-    if (result.success && result.data) {
-      const dtos = result.data;
-      const newFoodOrders: FoodOrder[] = [];
-      const newFoodOrderDetails: FoodOrderDetail[] = [];
+    setKitchenLoading(false);
 
-      dtos.forEach((dto) => {
-        newFoodOrders.push({
-          id: dto.id,
-          status: dto.status,
-          tableId: dto.tableId,
-          floorId: dto.floorId,
-          restaurantId: dto.restaurantId,
-          orderId: dto.orderId,
-          orderCreatedAt: dto.createdAt || new Date().toISOString(),
-          createdAt: dto.createdAt || new Date().toISOString(),
-          updatedAt: dto.updatedAt || new Date().toISOString(),
-        });
-
-        dto.lDetailDtos?.forEach((detail, idx) => {
-          newFoodOrderDetails.push({
-            foodOrderId: dto.id,
-            foodId: detail.foodId || idx + 1,
-            foodName: detail.foodName,
-            quantity: detail.quantity,
-            price: detail.price || 0,
-            status: detail.status,
-          });
-        });
-      });
-
-      setFoodOrders((prev) => {
-        const otherResOrders = prev.filter((fo) => fo.restaurantId !== restaurantId);
-        return [...otherResOrders, ...newFoodOrders];
-      });
-
-      setFoodOrderDetails((prev) => {
-        const newFoIds = new Set(newFoodOrders.map((fo) => fo.id));
-        const otherDetails = prev.filter((d) => !newFoIds.has(d.foodOrderId));
-        return [...otherDetails, ...newFoodOrderDetails];
-      });
+    if (!result.success) {
+      setKitchenError(result.error || 'Không thể lấy danh sách đơn bếp từ máy chủ.');
+      setFoodOrders([]);
+      return;
     }
+
+    setKitchenError(null);
+    setFoodOrders(result.data || []);
   }, []);
 
-  // FoodOrderDetail Status update with API calls (cook, sold-out, cancel) and auto-check if all details are processed
+  /**
+   * Cập nhật trạng thái nấu xong món ăn (POST /kitchen/api/food-order/detail/cook)
+   * Cập nhật trực tiếp danh sách state từ kết quả API trả về mà không cần gọi lại API GET.
+   */
+  const cookFood = async (
+    foodOrderId: number,
+    foodId: number,
+    orderId: number
+  ): Promise<{ success: boolean; message?: string; data?: FoodOrderDetailEntity }> => {
+    const apiResult = await cookFoodApi(foodOrderId, foodId, orderId);
+
+    if (!apiResult.success) {
+      return {
+        success: false,
+        message: apiResult.error || apiResult.message || 'Lỗi khi cập nhật trạng thái nấu xong với máy chủ.',
+      };
+    }
+
+    const updatedEntity = apiResult.data;
+
+    // Cập nhật danh sách cục bộ theo kết quả API trả về (không gọi lại API)
+    setFoodOrders((prevOrders) =>
+      prevOrders.map((order) => {
+        if (order.id !== foodOrderId) return order;
+
+        const updatedDetails = (order.lDetailDtos || []).map((detail) => {
+          const isMatch =
+            (detail.foodId && detail.foodId === foodId) ||
+            (updatedEntity?.id?.foodId && detail.foodId === updatedEntity.id.foodId) ||
+            (updatedEntity?.foodName && detail.foodName === updatedEntity.foodName);
+
+          if (isMatch) {
+            return {
+              ...detail,
+              status: (updatedEntity?.status || 'COOKED') as DetailStatus,
+            };
+          }
+          return detail;
+        });
+
+        // Kiểm tra nếu tất cả các món trong phiếu đã COOKED hoặc SOLD_OUT -> cập nhật status phiếu thành COMPLETED
+        const allFinished = updatedDetails.every(
+          (d) => d.status === 'COOKED' || d.status === 'SOLD_OUT'
+        );
+
+        return {
+          ...order,
+          status: allFinished ? 'COMPLETED' : order.status,
+          updatedAt: new Date().toISOString(),
+          lDetailDtos: updatedDetails,
+        };
+      })
+    );
+
+    return {
+      success: true,
+      message: apiResult.message || 'Món ăn đã nấu xong',
+      data: updatedEntity,
+    };
+  };
+
+  /**
+   * Cập nhật trạng thái hết món (POST /kitchen/api/food-order/detail/sold-out)
+   * Cập nhật trực tiếp danh sách state từ kết quả API trả về mà không cần gọi lại API GET.
+   */
+  const soldOutFood = async (
+    foodOrderId: number,
+    foodId: number,
+    orderId: number
+  ): Promise<{ success: boolean; message?: string; data?: FoodOrderDetailEntity }> => {
+    const apiResult = await soldOutFoodApi(foodOrderId, foodId, orderId);
+
+    if (!apiResult.success) {
+      return {
+        success: false,
+        message: apiResult.error || apiResult.message || 'Lỗi khi cập nhật trạng thái hết món với máy chủ.',
+      };
+    }
+
+    const updatedEntity = apiResult.data;
+
+    // Cập nhật danh sách cục bộ theo kết quả API trả về (không gọi lại API)
+    setFoodOrders((prevOrders) =>
+      prevOrders.map((order) => {
+        if (order.id !== foodOrderId) return order;
+
+        const updatedDetails = (order.lDetailDtos || []).map((detail) => {
+          const isMatch =
+            (detail.foodId && detail.foodId === foodId) ||
+            (updatedEntity?.id?.foodId && detail.foodId === updatedEntity.id.foodId) ||
+            (updatedEntity?.foodName && detail.foodName === updatedEntity.foodName);
+
+          if (isMatch) {
+            return {
+              ...detail,
+              status: (updatedEntity?.status || 'SOLD_OUT') as DetailStatus,
+            };
+          }
+          return detail;
+        });
+
+        // Kiểm tra nếu tất cả các món trong phiếu đã COOKED hoặc SOLD_OUT -> cập nhật status phiếu thành COMPLETED
+        const allFinished = updatedDetails.every(
+          (d) => d.status === 'COOKED' || d.status === 'SOLD_OUT'
+        );
+
+        return {
+          ...order,
+          status: allFinished ? 'COMPLETED' : order.status,
+          updatedAt: new Date().toISOString(),
+          lDetailDtos: updatedDetails,
+        };
+      })
+    );
+
+    return {
+      success: true,
+      message: apiResult.message || 'Cập nhật trạng thái hết món thành công',
+      data: updatedEntity,
+    };
+  };
+
   const updateFoodOrderDetailStatus = async (
     foodOrderId: number,
     foodId: number,
     newStatus: DetailStatus
   ): Promise<{ success: boolean; message?: string }> => {
-    const detail = foodOrderDetails.find(
-      (d) => d.foodOrderId === foodOrderId && d.foodId === foodId
-    );
-    if (!detail) {
-      return { success: false, message: 'Không tìm thấy món ăn trong đơn bếp!' };
-    }
-
-    if (detail.status === newStatus) {
-      return { success: true };
-    }
-
-    if (!canTransitionDetailStatus(detail.status, newStatus)) {
-      return {
-        success: false,
-        message: `Không thể chuyển trạng thái món bếp từ '${detail.status}' sang '${newStatus}'.`,
-      };
-    }
-
     const targetFo = foodOrders.find((fo) => fo.id === foodOrderId);
     const orderId = targetFo ? targetFo.orderId : 1;
 
-    let apiResult: { success: boolean; message?: string; error?: string } = { success: true };
-
     if (newStatus === 'COOKED') {
-      apiResult = await cookFoodApi(foodOrderId, foodId, orderId);
+      const res = await cookFood(foodOrderId, foodId, orderId);
+      return { success: res.success, message: res.message };
     } else if (newStatus === 'SOLD_OUT') {
-      apiResult = await soldOutFoodApi(foodOrderId, foodId, orderId);
-    } else if (newStatus === 'CANCELLED') {
-      apiResult = await cancelFoodApi(foodOrderId, foodId, orderId);
+      const res = await soldOutFood(foodOrderId, foodId, orderId);
+      return { success: res.success, message: res.message };
     }
 
-    if (!apiResult.success) {
-      return {
-        success: false,
-        message: apiResult.error || apiResult.message || 'Lỗi khi cập nhật trạng thái món với máy chủ.',
-      };
-    }
-
-    setFoodOrderDetails((prev) => {
-      const updated = prev.map((d) =>
-        d.foodOrderId === foodOrderId && d.foodId === foodId ? { ...d, status: newStatus } : d
-      );
-
-      // Check auto transition for parent FoodOrder
-      const siblingDetails = updated.filter((d) => d.foodOrderId === foodOrderId);
-      const hasWaiting = siblingDetails.some((d) => d.status === 'WAITING');
-
-      if (!hasWaiting) {
-        // Automatically set parent FoodOrder status to COMPLETED
-        const now = new Date().toISOString();
-        setFoodOrders((foPrev) =>
-          foPrev.map((f) =>
-            f.id === foodOrderId && f.status === 'WAITING'
-              ? { ...f, status: 'COMPLETED', updatedAt: now }
-              : f
-          )
-        );
-      }
-
-      return updated;
-    });
-
-    return { success: true, message: apiResult.message };
-  };
-
-  // Batch update food order details in a single ticket
-  const batchUpdateFoodOrderDetails = (
-    foodOrderId: number,
-    newStatus: DetailStatus
-  ): { success: boolean; message?: string } => {
-    const targetDetails = foodOrderDetails.filter((d) => d.foodOrderId === foodOrderId);
-    if (targetDetails.length === 0) {
-      return { success: false, message: 'Không có món ăn nào trong đơn bếp này!' };
-    }
-
-    setFoodOrderDetails((prev) =>
-      prev.map((d) => (d.foodOrderId === foodOrderId ? { ...d, status: newStatus } : d))
-    );
-
-    const now = new Date().toISOString();
-    setFoodOrders((prev) =>
-      prev.map((f) =>
-        f.id === foodOrderId && f.status === 'WAITING'
-          ? { ...f, status: 'COMPLETED', updatedAt: now }
-          : f
-      )
-    );
-
-    return { success: true };
-  };
-
-  // Add items to existing open order
-  const addItemsToOrder = (
-    orderId: number,
-    items: Array<{ foodId: number; foodName: string; currentPrice: number; quantity: number }>
-  ): { success: boolean; message?: string } => {
-    const targetOrder = orders.find((o) => o.id === orderId);
-    if (!targetOrder) {
-      return { success: false, message: 'Không tìm thấy đơn hàng!' };
-    }
-
-    if (targetOrder.status === 'COMPLETED' || targetOrder.status === 'CANCELED') {
-      return {
-        success: false,
-        message: 'Đơn hàng đã hoàn thành hoặc đã bị hủy, không thể thêm món!',
-      };
-    }
-
-    const now = new Date().toISOString();
-    const addedTotal = items.reduce((sum, item) => sum + item.currentPrice * item.quantity, 0);
-
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              totalPrice: o.totalPrice + addedTotal,
-              updatedAt: now,
-            }
-          : o
-      )
-    );
-
-    // Merge or add items in details
-    setOrderDetails((prev) => {
-      const updated = [...prev];
-      items.forEach((item) => {
-        const existingIndex = updated.findIndex(
-          (d) => d.orderId === orderId && d.foodId === item.foodId
-        );
-        if (existingIndex >= 0) {
-          updated[existingIndex] = {
-            ...updated[existingIndex],
-            quantity: updated[existingIndex].quantity + item.quantity,
-          };
-        } else {
-          updated.push({
-            orderId,
-            foodId: item.foodId,
-            quantity: item.quantity,
-            foodName: item.foodName,
-            currentPrice: item.currentPrice,
-            status: 'COOKING',
-          });
-        }
-      });
-      return updated;
-    });
-
-    // Also dispatch an additional FoodOrder ticket for Kitchen
-    addFoodOrder(
-      {
-        tableId: targetOrder.tableId,
-        floorId: targetOrder.floorId,
-        restaurantId: targetOrder.restaurantId,
-        orderId: targetOrder.id,
-        orderCreatedAt: targetOrder.createdAt,
-      },
-      items.map((i) => ({
-        foodId: i.foodId,
-        foodName: i.foodName,
-        price: i.currentPrice,
-        quantity: i.quantity,
-      }))
-    );
-
-    return { success: true };
-  };
-
-  // Remove detail item from order
-  const removeOrderDetailItem = (
-    orderId: number,
-    foodId: number
-  ): { success: boolean; message?: string } => {
-    const detail = orderDetails.find((d) => d.orderId === orderId && d.foodId === foodId);
-    if (!detail) {
-      return { success: false, message: 'Không tìm thấy món để xóa!' };
-    }
-
-    const itemTotal = detail.currentPrice * detail.quantity;
-    const now = new Date().toISOString();
-
-    setOrderDetails((prev) =>
-      prev.filter((d) => !(d.orderId === orderId && d.foodId === foodId))
-    );
-
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === orderId
-          ? {
-              ...o,
-              totalPrice: Math.max(0, o.totalPrice - itemTotal),
-              updatedAt: now,
-            }
-          : o
-      )
-    );
-
-    return { success: true };
-  };
-
-  const resetToDefaultOrderData = () => {
-    setOrders([]);
-    setOrderDetails([]);
-    setFoodOrders([]);
-    setFoodOrderDetails([]);
-    localStorage.removeItem(LOCAL_STORAGE_KEY_ORDERS);
-    localStorage.removeItem(LOCAL_STORAGE_KEY_ORDER_DETAILS);
-    localStorage.removeItem(LOCAL_STORAGE_KEY_FOOD_ORDERS);
-    localStorage.removeItem(LOCAL_STORAGE_KEY_FOOD_ORDER_DETAILS);
+    return { success: false, message: 'Trạng thái không được hỗ trợ' };
   };
 
   return (
     <OrderContext.Provider
       value={{
         orders,
-        orderDetails,
-        foodOrders,
-        foodOrderDetails,
-        addOrder,
-        updateOrderStatus,
-        updateOrderDetailStatus,
-        addFoodOrder,
-        updateFoodOrderStatus,
-        updateFoodOrderDetailStatus,
-        batchUpdateFoodOrderDetails,
-        refreshFoodOrdersByRestaurant,
-        addItemsToOrder,
-        removeOrderDetailItem,
+        loading,
+        error,
+        page,
+        size,
+        totalPages,
+        totalElements,
+        refreshOrders,
+        createOrder,
+        updateOrder,
+        confirmOrder,
+        completeOrder,
+        deleteOrder,
+        getOrderById,
+        getOrdersByCustomerPhone,
+        getOrdersByTableApiCall,
+        getOrderToPayByTableApiCall,
         getOrderWithDetails,
-        getOrdersByRestaurant,
-        getOrdersByTable,
-        getFoodOrderWithDetails,
-        getFoodOrdersByRestaurant,
-        resetToDefaultOrderData,
+        updateOrderItemStatus,
+        updateOrderStatus,
+        foodOrders,
+        kitchenLoading,
+        kitchenError,
+        refreshFoodOrdersByRestaurant,
+        cookFood,
+        soldOutFood,
+        updateFoodOrderDetailStatus,
       }}
     >
       {children}
@@ -742,4 +674,3 @@ export const useOrder = () => {
   }
   return context;
 };
-

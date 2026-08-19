@@ -4,6 +4,7 @@ import type {
   Floor,
   TableEntity,
   TableCreateRequest,
+  TableUpdateRequest,
   TableReserveRequest,
   TableDto,
   TableStatus,
@@ -30,6 +31,14 @@ import {
 } from '../services/floorApi';
 import {
   getAllTablesApi,
+  getTablesByRestaurantAndFloorApi,
+  getTableByIdApi,
+  createTableApi,
+  updateTableApi,
+  reserveTableApi,
+  findTableByQrCodeApi,
+  emptyTableApi,
+  blockTableApi,
 } from '../services/tableApi';
 
 interface RestaurantContextType {
@@ -83,13 +92,25 @@ interface RestaurantContextType {
   createTable: (
     data: TableCreateRequest
   ) => Promise<{ success: boolean; data?: TableEntity; message?: string }>;
+  updateTable: (
+    data: TableUpdateRequest
+  ) => Promise<{ success: boolean; data?: any; message?: string }>;
   reserveTable: (
     data: TableReserveRequest
+  ) => Promise<{ success: boolean; message?: string }>;
+  emptyTable: (
+    restaurantId: number,
+    floorId: number,
+    tableId: number
+  ) => Promise<{ success: boolean; message?: string }>;
+  blockTable: (
+    arg1: number,
+    arg2?: number,
+    arg3?: number
   ) => Promise<{ success: boolean; message?: string }>;
   deleteTable: (tableId: number) => Promise<{ success: boolean; message?: string }>;
   reactivateTable: (tableId: number) => Promise<{ success: boolean; message?: string }>;
   getTableById: (id: number) => Promise<TableEntity | null>;
-  getTableQrBlob: (tableId: number) => Promise<Blob>;
   findTableByQrCode: (qrCode: string) => Promise<TableDto | null>;
 
   // Optional local status updater for ephemeral UI state
@@ -241,15 +262,24 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   /**
-   * GET /restaurant/api/table/all
-   * Loads all tables from backend API Gateway
+   * GET /restaurant/api/table/all hoặc GET /restaurant/api/table?restaurantId={restaurantId}&floorId={floorId}
+   * Loads tables from backend API Gateway
    */
-  const refreshTables = useCallback(async () => {
+  const refreshTables = useCallback(async (restaurantId?: number, floorId?: number) => {
     setIsTablesLoading(true);
     try {
-      const result = await getAllTablesApi();
-      const list = Array.isArray(result.body) ? result.body : [];
-      setTables(list);
+      if (restaurantId && floorId) {
+        const result = await getTablesByRestaurantAndFloorApi(restaurantId, floorId);
+        const list = Array.isArray(result.body) ? result.body : [];
+        setTables((prev) => {
+          const others = prev.filter((t) => t.floorId !== floorId);
+          return [...others, ...list];
+        });
+      } else {
+        const result = await getAllTablesApi();
+        const list = Array.isArray(result.body) ? result.body : [];
+        setTables(list);
+      }
     } catch (err: any) {
       console.error('API error when fetching tables:', err);
       setApiError(err?.message || 'Không thể tải danh sách bàn từ API Gateway.');
@@ -305,37 +335,20 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setApiError(null);
     try {
       const res = await createRestaurantApi(data);
-      const createdItem = res.body || {
-        id: Date.now(),
-        name: data.name.trim(),
-        address: data.address.trim(),
-        phone: data.phone.trim(),
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
+      const createdItem = res.body;
 
-      setRestaurants((prev) => [createdItem, ...prev]);
-      setSelectedRestaurantIdState(createdItem.id);
+      if (createdItem) {
+        setRestaurants((prev) => [createdItem, ...prev]);
+        setSelectedRestaurantIdState(createdItem.id);
+      }
       const msg = res.message || 'Tạo nhà hàng thành công';
       setApiNotice(msg);
       return { success: true, data: createdItem, message: msg };
     } catch (err: any) {
-      console.error('API createRestaurant failed, creating locally:', err);
-      const newRestaurant: RestaurantEntity = {
-        id: Date.now(),
-        name: data.name.trim(),
-        address: data.address.trim(),
-        phone: data.phone.trim(),
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      setRestaurants((prev) => [newRestaurant, ...prev]);
-      setSelectedRestaurantIdState(newRestaurant.id);
-      const msg = 'Tạo nhà hàng thành công (Lưu cục bộ)';
-      setApiNotice(msg);
-      return { success: true, data: newRestaurant, message: msg };
+      console.error('API createRestaurant failed:', err);
+      const errMsg = err?.message || 'Tạo nhà hàng thất bại';
+      setApiError(errMsg);
+      return { success: false, message: errMsg };
     }
   };
 
@@ -349,37 +362,21 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setApiError(null);
     try {
       const res = await updateRestaurantApi(id, data);
-      const updatedItem = res.body || {
-        id,
-        name: data.name.trim(),
-        address: data.address.trim(),
-        phone: data.phone.trim(),
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
+      const updatedItem = res.body;
 
-      setRestaurants((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, ...updatedItem } : r))
-      );
+      if (updatedItem) {
+        setRestaurants((prev) =>
+          prev.map((r) => (r.id === id ? { ...r, ...updatedItem } : r))
+        );
+      }
       const msg = res.message || 'Cập nhật nhà hàng thành công';
       setApiNotice(msg);
       return { success: true, data: updatedItem, message: msg };
     } catch (err: any) {
-      console.error(`API updateRestaurant failed for ID #${id}, updating locally:`, err);
-      let updated: RestaurantEntity | undefined;
-      setRestaurants((prev) =>
-        prev.map((r) => {
-          if (r.id === id) {
-            updated = { ...r, ...data, updatedAt: new Date().toISOString() };
-            return updated;
-          }
-          return r;
-        })
-      );
-      const msg = 'Cập nhật nhà hàng thành công (Lưu cục bộ)';
-      setApiNotice(msg);
-      return { success: true, data: updated, message: msg };
+      console.error(`API updateRestaurant failed for ID #${id}:`, err);
+      const errMsg = err?.message || 'Cập nhật nhà hàng thất bại';
+      setApiError(errMsg);
+      return { success: false, message: errMsg };
     }
   };
 
@@ -397,19 +394,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           r.id === id ? { ...r, status: 'INACTIVE', updatedAt: new Date().toISOString() } : r
         )
       );
-      const msg = res.message || 'Inactive nhà hàng thành công';
+      const msg = res.message || 'Ngưng hoạt động nhà hàng thành công';
       setApiNotice(msg);
       return { success: true, message: msg };
     } catch (err: any) {
-      console.error(`API deleteRestaurant failed for ID #${id}, marking INACTIVE locally:`, err);
-      setRestaurants((prev) =>
-        prev.map((r) =>
-          r.id === id ? { ...r, status: 'INACTIVE', updatedAt: new Date().toISOString() } : r
-        )
-      );
-      const msg = 'Đã chuyển chi nhánh sang trạng thái Ngưng hoạt động (Cục bộ)';
-      setApiNotice(msg);
-      return { success: true, message: msg };
+      console.error(`API deleteRestaurant failed for ID #${id}:`, err);
+      const errMsg = err?.message || 'Ngưng hoạt động nhà hàng thất bại';
+      setApiError(errMsg);
+      return { success: false, message: errMsg };
     }
   };
 
@@ -427,19 +419,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           r.id === id ? { ...r, status: 'ACTIVE', updatedAt: new Date().toISOString() } : r
         )
       );
-      const msg = res.message || 'Active nhà hàng thành công';
+      const msg = res.message || 'Kích hoạt lại nhà hàng thành công';
       setApiNotice(msg);
       return { success: true, message: msg };
     } catch (err: any) {
-      console.error(`API activeRestaurant failed for ID #${id}, marking ACTIVE locally:`, err);
-      setRestaurants((prev) =>
-        prev.map((r) =>
-          r.id === id ? { ...r, status: 'ACTIVE', updatedAt: new Date().toISOString() } : r
-        )
-      );
-      const msg = 'Kích hoạt lại nhà hàng thành công (Cục bộ)';
-      setApiNotice(msg);
-      return { success: true, message: msg };
+      console.error(`API activeRestaurant failed for ID #${id}:`, err);
+      const errMsg = err?.message || 'Kích hoạt lại nhà hàng thất bại';
+      setApiError(errMsg);
+      return { success: false, message: errMsg };
     }
   };
 
@@ -456,35 +443,19 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         restaurantId: Number(data.restaurantId),
       });
 
-      const createdFloor: FloorEntity = res.body || {
-        id: Date.now(),
-        restaurantId: Number(data.restaurantId),
-        index: Number(data.index),
-        name: `Tầng ${data.index}`,
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
+      const createdFloor: FloorEntity = res.body;
 
-      setFloors((prev) => [...prev, createdFloor]);
+      if (createdFloor) {
+        setFloors((prev) => [...prev, createdFloor]);
+      }
       const msg = res.message || 'Tạo lầu thành công';
       setApiNotice(msg);
       return { success: true, data: createdFloor, message: msg };
     } catch (err: any) {
-      console.error('API createFloor failed, creating locally:', err);
-      const newFloor: FloorEntity = {
-        id: Date.now(),
-        restaurantId: Number(data.restaurantId),
-        index: Number(data.index),
-        name: `Tầng ${data.index}`,
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      setFloors((prev) => [...prev, newFloor]);
-      const msg = 'Tạo lầu thành công (Lưu cục bộ)';
-      setApiNotice(msg);
-      return { success: true, data: newFloor, message: msg };
+      console.error('API createFloor failed:', err);
+      const errMsg = err?.message || 'Tạo lầu thất bại';
+      setApiError(errMsg);
+      return { success: false, message: errMsg };
     }
   };
 
@@ -519,21 +490,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             : f
         )
       );
-      const msg = res.message || 'Xóa lầu thành công';
+      const msg = res.message || 'Ngưng hoạt động tầng thành công';
       setApiNotice(msg);
       return { success: true, message: msg };
     } catch (err: any) {
-      console.error(`API deleteFloor failed for floor #${floorId}, updating locally:`, err);
-      setFloors((prev) =>
-        prev.map((f) =>
-          f.id === floorId
-            ? { ...f, status: 'INACTIVE', updatedAt: new Date().toISOString() }
-            : f
-        )
-      );
-      const msg = 'Đã chuyển tầng sang trạng thái Ngưng hoạt động (Cục bộ)';
-      setApiNotice(msg);
-      return { success: true, message: msg };
+      console.error(`API deleteFloor failed for floor #${floorId}:`, err);
+      const errMsg = err?.message || 'Ngưng hoạt động tầng thất bại';
+      setApiError(errMsg);
+      return { success: false, message: errMsg };
     }
   };
 
@@ -568,28 +532,180 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             : f
         )
       );
-      const msg = res.message || 'ACTIVE lầu thành công';
+      const msg = res.message || 'Kích hoạt lại tầng thành công';
       setApiNotice(msg);
       return { success: true, message: msg };
     } catch (err: any) {
-      console.error(`API reactivateFloor failed for floor #${floorId}, updating locally:`, err);
-      setFloors((prev) =>
-        prev.map((f) =>
-          f.id === floorId
-            ? { ...f, status: 'ACTIVE', updatedAt: new Date().toISOString() }
-            : f
-        )
-      );
-      const msg = 'Đã kích hoạt lại tầng thành công (Cục bộ)';
-      setApiNotice(msg);
-      return { success: true, message: msg };
+      console.error(`API reactivateFloor failed for floor #${floorId}:`, err);
+      const errMsg = err?.message || 'Kích hoạt lại tầng thất bại';
+      setApiError(errMsg);
+      return { success: false, message: errMsg };
     }
   };
 
   /**
-   * Local Delete / Block Table
+   * Create Table (POST /restaurant/api/table with CreateRequest: { floorId, restaurantId, index, qrCode, maxPerson })
+   */
+  const createTable = async (
+    data: TableCreateRequest
+  ): Promise<{ success: boolean; data?: TableEntity; message?: string }> => {
+    setApiError(null);
+    try {
+      const res = await createTableApi(data);
+      const tableNumStr = data.tableNumber ? data.tableNumber.trim() : `Bàn ${data.index || 1}`;
+      const createdTable: TableEntity = res.body || {
+        id: Date.now(),
+        restaurantId: Number(data.restaurantId || selectedRestaurantId || 1),
+        floorId: Number(data.floorId),
+        index: Number(data.index) || 1,
+        tableNumber: tableNumStr,
+        maxPerson: data.maxPerson !== undefined ? Number(data.maxPerson) : (data.capacity !== undefined ? Number(data.capacity) : 4),
+        qrCode: data.qrCode ? data.qrCode.trim() : `table-${data.floorId}-${tableNumStr}`,
+        status: 'EMPTY',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      setTables((prev) => [...prev, createdTable]);
+      const msg = res.message || 'Tạo bàn ăn thành công';
+      setApiNotice(msg);
+      return { success: true, data: createdTable, message: msg };
+    } catch (err: any) {
+      console.error('API createTable failed:', err);
+      const msg = err?.message || 'Tạo bàn ăn thất bại';
+      setApiError(msg);
+      return { success: false, message: msg };
+    }
+  };
+
+  /**
+   * Update Table (PUT /restaurant/api/table)
+   * Matches TableUpdateRequest in table-api.md: { tableId: Long, maxPerson: int, qrCode: String }
+   */
+  const updateTable = async (
+    data: TableUpdateRequest
+  ): Promise<{ success: boolean; data?: any; message?: string }> => {
+    setApiError(null);
+    try {
+      const res = await updateTableApi(data);
+      const msg = res.message || 'Cập nhật bàn ăn thành công';
+      setTables((prev) =>
+        prev.map((t) => {
+          if (t.id === data.tableId) {
+            return {
+              ...t,
+              maxPerson: data.maxPerson !== undefined ? data.maxPerson : t.maxPerson,
+              qrCode: data.qrCode !== undefined ? data.qrCode : t.qrCode,
+              updatedAt: new Date().toISOString(),
+            };
+          }
+          return t;
+        })
+      );
+      setApiNotice(msg);
+      return { success: true, data: res.body, message: msg };
+    } catch (err: any) {
+      console.error('API updateTable failed:', err);
+      const msg = err?.message || 'Cập nhật bàn ăn thất bại';
+      setApiError(msg);
+      return { success: false, message: msg };
+    }
+  };
+
+  /**
+   * Reserve Table (POST /restaurant/api/table/reserve)
+   */
+  const reserveTable = async (
+    data: TableReserveRequest
+  ): Promise<{ success: boolean; message?: string }> => {
+    setApiError(null);
+    try {
+      const res = await reserveTableApi(data);
+      const msg = res.message || 'Đặt bàn trước thành công';
+      setTables((prev) =>
+        prev.map((t) => (t.id === data.tableId ? { ...t, status: 'RESERVED', updatedAt: new Date().toISOString() } : t))
+      );
+      setApiNotice(msg);
+      return { success: true, message: msg };
+    } catch (err: any) {
+      console.error('API reserveTable failed:', err);
+      const msg = err?.message || 'Đặt bàn trước thất bại';
+      setApiError(msg);
+      return { success: false, message: msg };
+    }
+  };
+
+  /**
+   * Empty Table (POST /restaurant/api/table/empty?restaurantId={restaurantId}&floorId={floorId}&tableId={tableId})
+   */
+  const emptyTable = async (
+    restaurantId: number,
+    floorId: number,
+    tableId: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    setApiError(null);
+    try {
+      const res = await emptyTableApi(restaurantId, floorId, tableId);
+      const msg = res.message || 'Bàn ăn đã được chuyển về trạng thái trống (EMPTY)';
+      setTables((prev) =>
+        prev.map((t) => (t.id === tableId ? { ...t, status: 'EMPTY', updatedAt: new Date().toISOString() } : t))
+      );
+      setApiNotice(msg);
+      return { success: true, message: msg };
+    } catch (err: any) {
+      console.error('API emptyTable failed:', err);
+      const msg = err?.message || 'Chuyển bàn về trạng thái EMPTY thất bại';
+      setApiError(msg);
+      return { success: false, message: msg };
+    }
+  };
+
+  /**
+   * Block Table (POST /restaurant/api/table/block?tableId={tableId})
+   * Maps to block(@RequestParam("tableId") Long tableId) in TableController (table-api.md)
+   */
+  const blockTable = async (
+    arg1: number,
+    arg2?: number,
+    arg3?: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    setApiError(null);
+    let tableId: number;
+    let restaurantId: number | undefined;
+    let floorId: number | undefined;
+
+    if (arg2 !== undefined && arg3 !== undefined) {
+      restaurantId = arg1;
+      floorId = arg2;
+      tableId = arg3;
+    } else {
+      tableId = arg1;
+    }
+
+    try {
+      const res = await blockTableApi(tableId, restaurantId, floorId);
+      const msg = res.message || 'Đã khóa bàn (BLOCKED) thành công';
+      setTables((prev) =>
+        prev.map((t) => (t.id === tableId ? { ...t, status: 'BLOCKED', updatedAt: new Date().toISOString() } : t))
+      );
+      setApiNotice(msg);
+      return { success: true, message: msg };
+    } catch (err: any) {
+      console.error('API blockTable failed:', err);
+      const msg = err?.message || 'Khóa bàn thất bại';
+      setApiError(msg);
+      return { success: false, message: msg };
+    }
+  };
+
+  /**
+   * Delete / Block Table
    */
   const deleteTable = async (tableId: number): Promise<{ success: boolean; message?: string }> => {
+    const tbl = tables.find((t) => t.id === tableId);
+    if (tbl) {
+      const resId = tbl.restaurantId || selectedRestaurantId || 1;
+      return blockTable(resId, tbl.floorId, tableId);
+    }
     const now = new Date().toISOString();
     setTables((prev) =>
       prev.map((t) => (t.id === tableId ? { ...t, status: 'BLOCKED', updatedAt: now } : t))
@@ -598,9 +714,14 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   /**
-   * Local Reactivate Table
+   * Reactivate / Empty Table
    */
   const reactivateTable = async (tableId: number): Promise<{ success: boolean; message?: string }> => {
+    const tbl = tables.find((t) => t.id === tableId);
+    if (tbl) {
+      const resId = tbl.restaurantId || selectedRestaurantId || 1;
+      return emptyTable(resId, tbl.floorId, tableId);
+    }
     const now = new Date().toISOString();
     setTables((prev) =>
       prev.map((t) => (t.id === tableId ? { ...t, status: 'EMPTY', updatedAt: now } : t))
@@ -609,76 +730,55 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   };
 
   /**
-   * Local Create Table
-   */
-  const createTable = async (
-    data: TableCreateRequest
-  ): Promise<{ success: boolean; data?: TableEntity; message?: string }> => {
-    const newTable: TableEntity = {
-      id: Date.now(),
-      floorId: Number(data.floorId),
-      tableNumber: data.tableNumber.trim(),
-      maxPerson: Number(data.capacity),
-      qrCode: data.qrCode ? data.qrCode.trim() : `table-${data.floorId}-${data.tableNumber.trim()}`,
-      status: 'EMPTY',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setTables((prev) => [...prev, newTable]);
-    return { success: true, data: newTable, message: 'Tạo bàn thành công' };
-  };
-
-  /**
-   * Local Reserve Table
-   */
-  const reserveTable = async (
-    data: TableReserveRequest
-  ): Promise<{ success: boolean; message?: string }> => {
-    const now = new Date().toISOString();
-    setTables((prev) =>
-      prev.map((t) => (t.id === data.tableId ? { ...t, status: 'RESERVED', updatedAt: now } : t))
-    );
-    return { success: true, message: 'Đặt bàn thành công' };
-  };
-
-  /**
-   * Get Single Table by ID
+   * Get Single Table by ID (GET /restaurant/api/table/{id})
    */
   const getTableById = async (id: number): Promise<TableEntity | null> => {
+    try {
+      const res = await getTableByIdApi(id);
+      if (res && res.body) {
+        return res.body;
+      }
+    } catch (err: any) {
+      console.warn(`getTableByIdApi failed for ID #${id}, falling back to local memory:`, err);
+    }
     return tables.find((t) => t.id === id) || null;
   };
 
   /**
-   * Get Table QR Blob
-   */
-  const getTableQrBlob = async (tableId: number): Promise<Blob> => {
-    const tbl = tables.find((t) => t.id === tableId);
-    const qrText = tbl?.qrCode || `TABLE-${tableId}`;
-    const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
-      <rect width="100%" height="100%" fill="white"/>
-      <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#333">QR: ${qrText}</text>
-    </svg>`;
-    return new Blob([svgStr], { type: 'image/svg+xml' });
-  };
-
-  /**
-   * Lookup table by QR code from in-memory state
+   * Lookup table by QR code (GET /restaurant/api/table/qrCode/{qrCode})
    */
   const findTableByQrCode = async (qrCode: string): Promise<TableDto | null> => {
+    try {
+      const res = await findTableByQrCodeApi(qrCode);
+      if (res && res.body) {
+        const dto = res.body;
+        const tableNum = dto.index !== undefined && dto.index !== null ? String(dto.index) : (dto.tableNumber || '1');
+        return {
+          ...dto,
+          tableNumber: tableNum,
+        };
+      }
+    } catch (err: any) {
+      console.warn(`findTableByQrCodeApi failed for '${qrCode}', checking local memory:`, err);
+    }
+
     const tbl = tables.find(
-      (t) => t.qrCode === qrCode || String(t.id) === qrCode || t.tableNumber === qrCode
+      (t) => t.qrCode === qrCode || String(t.id) === qrCode || t.tableNumber === qrCode || String(t.index) === qrCode
     );
     if (!tbl) return null;
 
     const rest = restaurants.find((r) => r.id === tbl.restaurantId);
     const flr = floors.find((f) => f.id === tbl.floorId);
 
+    const tableNum = tbl.index !== undefined && tbl.index !== null ? String(tbl.index) : (tbl.tableNumber || '1');
+
     return {
       id: tbl.id,
       restaurantId: tbl.restaurantId || rest?.id || 1,
       restaurantAddress: rest?.address || '',
       floorId: tbl.floorId,
-      tableNumber: tbl.tableNumber,
+      index: tbl.index ?? (tbl.tableNumber ? parseInt(tbl.tableNumber.replace(/\D/g, ''), 10) || 1 : 1),
+      tableNumber: tableNum,
       qrCode: tbl.qrCode || `QR-${tbl.id}`,
       status: tbl.status,
       createdAt: tbl.createdAt,
@@ -729,11 +829,13 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         reactivateFloor,
         refreshTables,
         createTable,
+        updateTable,
         reserveTable,
+        emptyTable,
+        blockTable,
         deleteTable,
         reactivateTable,
         getTableById,
-        getTableQrBlob,
         findTableByQrCode,
         updateTableStatus,
         getFloorsByRestaurant,

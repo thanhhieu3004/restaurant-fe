@@ -274,3 +274,81 @@ export const deleteFoodApi = async (id: number): Promise<ApiFetchResult<Food>> =
     };
   }
 };
+
+/**
+ * POST /menu/api/food/active/{foodId}
+ * Spring Boot: FoodController.active(@PathVariable Long foodId) -> ResponseEntity<ApiResponse<?>>
+ */
+export const activeFoodApi = async (foodId: number): Promise<ApiFetchResult<Food>> => {
+  try {
+    const res = await fetchWithAuth(`${BASE_URL}/active/${foodId}`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+
+    const json: ApiResponse<any> = await res.json().catch(() => null as any);
+
+    if (!res.ok) {
+      const errorMsg = json?.message || `Lỗi kích hoạt lại món ăn #${foodId} (HTTP ${res.status})`;
+      return { success: false, error: errorMsg };
+    }
+
+    const rawFood = json?.body || (json as any)?.data;
+    return {
+      success: true,
+      data: rawFood ? normalizeFood(rawFood) : undefined,
+      message: json?.message || 'ACTIVE thành công',
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || `Không thể kết nối tới máy chủ để kích hoạt lại món ăn #${foodId}.`,
+    };
+  }
+};
+
+/**
+ * POST /api/upload
+ * Uploads an image file to the frontend server's public/uploads directory.
+ * Returns the relative path URL (e.g. /uploads/food-1724000000.png)
+ */
+export const uploadImageApi = async (file: File): Promise<ApiFetchResult<string>> => {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    const json = await res.json().catch(() => null);
+
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        error: json?.message || 'Không thể tải hình ảnh lên máy chủ.',
+      };
+    }
+
+    return {
+      success: true,
+      data: json.url,
+      message: json.message || 'Tải và lưu ảnh thành công!',
+    };
+  } catch (err: any) {
+    console.error('Upload image error:', err);
+    return {
+      success: false,
+      error: err?.message || 'Lỗi kết nối máy chủ khi tải ảnh.',
+    };
+  }
+};
+

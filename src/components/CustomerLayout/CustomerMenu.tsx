@@ -78,7 +78,6 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
   // Enriched Active Combos with Details
   const activeCombosWithDetails = useMemo(() => {
     return combos
-      .filter((c) => c.status === 'ACTIVE')
       .map((c) => getComboWithDetails(c.id))
       .filter((c): c is ComboWithDetails => c !== undefined && c.foods.length > 0);
   }, [combos, getComboWithDetails]);

@@ -6,7 +6,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -41,16 +43,15 @@ public class InvoiceController {
     private final InvoiceService service;
 
     @PostMapping("/direct")
-    public ResponseEntity<?> processDirect(@RequestBody InvoiceCreateRequest request, 
-                                        @RequestHeader("X-User-Id") String userId) {
+    public ResponseEntity<?> processDirect(@RequestBody InvoiceCreateRequest request) {
         try {
-            ApiResponse<InvoiceEntity> apiResponse = ApiResponse.<InvoiceEntity>builder()
-                                    .body(service.processDirect(request, userId))
+            ApiResponse<InvoiceDto> apiResponse = ApiResponse.<InvoiceDto>builder()
+                                    .body(service.processDirect(request))
                                     .message("Tạo hóa đơn thanh toán tiền mặt thành công")
                                     .build();
             return ResponseEntity.ok(apiResponse);
         } catch (Exception e) {
-            ApiResponse<InvoiceEntity> apiResponse = ApiResponse.<InvoiceEntity>builder()
+            ApiResponse<InvoiceDto> apiResponse = ApiResponse.<InvoiceDto>builder()
                                     .body(null)
                                     .message(e.getMessage())
                                     .build();
@@ -59,11 +60,10 @@ public class InvoiceController {
     }
 
     @PostMapping("/online")
-    public ResponseEntity<?> processOnline(@RequestBody InvoiceCreateRequest request,
-                                        @RequestHeader("X-User-Id") String userId) {
+    public ResponseEntity<?> processOnline(@RequestBody InvoiceCreateRequest request) {
         try {
             ApiResponse<Map<?, ?>> apiResponse = ApiResponse.<Map<?, ?>>builder()
-                                    .body(service.processOnline(request, userId))
+                                    .body(service.processOnline(request))
                                     .message("Tạo hóa đơn thanh toán tiền mặt thành công")
                                     .build();
             return ResponseEntity.ok(apiResponse);
@@ -77,10 +77,10 @@ public class InvoiceController {
     }
 
     @GetMapping("/confirm")
-    public ResponseEntity<?> confirmPaidDirect(@RequestParam Long invoiceId, String userId){
+    public ResponseEntity<?> confirmPaidDirect(@RequestParam Long invoiceId){
         try {
             ApiResponse<Boolean> apiResponse = ApiResponse.<Boolean>builder()
-                                    .body(service.confirmPaidDirect(invoiceId, userId))
+                                    .body(service.confirmPaidDirect(invoiceId))
                                     .message("Xác nhận hóa đơn thanh toán tiền mặt thành công")
                                     .build();
             return ResponseEntity.ok(apiResponse);
@@ -111,83 +111,68 @@ public class InvoiceController {
         return ResponseEntity.ok(apiResponse);
     }
 
-}
-
-dưới đây là method processOnline ở class service trả về kiểu Map:
-public Map<?, ?> processOnline(InvoiceCreateRequest request, String userId){
-        InvoiceEntity entity = create(request, "ONLINE", userId);
-        TransactionCreateRequest tCreateRequest = TransactionCreateRequest.builder()
-                                                .customerName(entity.getCustomerName())
-                                                .customerPhone(entity.getCustomerPhone())
-                                                .method("ONLINE")
-                                                .invoiceId(entity.getId())
-                                                .totalPrice(entity.getTotalPrice())
-                                                .build();
-        TransactionEntity transactionEntity = transactionService.create(tCreateRequest);
-
-        entity.setStatus("PAID");
-        update(entity);
-
-        sendEventSuccessPayment(entity.getId());
-
-        String qrImageUrl = vietQrService.generateVietQrUrl(transactionEntity.getTotalPrice(), transactionEntity.getReferenceCode());
-
-        return Map.of(
-                "success", true,
-                "invoice", entity,
-                "referenceCode", transactionEntity.getReferenceCode(),
-                "qrImageUrl", qrImageUrl, // Frontend chỉ cần bỏ link này vào thẻ <img src="qrImageUrl"> là xong
-                "message", "Vui lòng quét mã QR để thực hiện thanh toán chuyển khoản ngân hàng.");
+    @GetMapping()
+    public ResponseEntity<?> findAllDto() {
+        ApiResponse<List<InvoiceDto>> apiResponse = ApiResponse.<List<InvoiceDto>>builder()
+                .body(service.findAllDto())
+                .message("Lấy danh sách hóa đơn thành công")
+                .build();
+        return ResponseEntity.ok(apiResponse);
     }
 
-dưới đây là các class liên quan:
-@Entity
-@Table(name = "invoices")
-@Data @AllArgsConstructor @NoArgsConstructor @Builder
-public class InvoiceEntity {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "employee_id")
-    private String employeeId;
-    
-    @Column(name = "customer_phone")
-    private String customerPhone;
-
-    @Column(name = "customer_name")
-    private String customerName;
-
-    @Column
-    private String status; // UNPAID, PAID, CANCELLED
-
-    @Column
-    private String method;
-
-    @Column
-    private BigDecimal totalPrice;
-
-    @Column(name = "updated_at")
-    @UpdateTimestamp
-    private Instant updatedAt;
-
-    @Column(name = "created_at")
-    @CreationTimestamp
-    private Instant createdAt;
 }
+
+
+dưới đây là các class liên quan:
 
 public class InvoiceCreateRequest {
+    List<OrderDto> lOrderDtos;
+}
+
+public class OrderDto {
+    private Long id;
+
+    private String customerPhone;
+
+    private String customerName;
+
     private Long tableId;
+
     private Long floorId;
+
     private Long restaurantId;
+
+    private BigDecimal totalPrice;
 }
 
-public class ApiResponse<T> {
-    private String message;
-    private T body;
+
+public Map<?, ?> processOnline(InvoiceCreateRequest request){
+    InvoiceDto entity = create(request, "ONLINE");
+    TransactionCreateRequest tCreateRequest = TransactionCreateRequest.builder()
+                                            .customerName(entity.getCustomerName())
+                                            .customerPhone(entity.getCustomerPhone())
+                                            .method("ONLINE")
+                                            .invoiceId(entity.getId())
+                                            .totalPrice(entity.getTotalPrice())
+                                            .build();
+    TransactionEntity transactionEntity = transactionService.create(tCreateRequest);
+
+    InvoiceEntity invoiceEntity = findById(entity.getId());
+    invoiceEntity.setStatus("PAID");
+    update(invoiceEntity);
+
+    sendEventSuccessPayment(entity.getId());
+
+    String qrImageUrl = vietQrService.generateVietQrUrl(transactionEntity.getTotalPrice(), transactionEntity.getReferenceCode());
+
+    return Map.of(
+            "success", true,
+            "invoice", entity,
+            "referenceCode", transactionEntity.getReferenceCode(),
+            "qrImageUrl", qrImageUrl,
+            "message", "Vui lòng quét mã QR để thực hiện thanh toán chuyển khoản ngân hàng.");
 }
 
-@Data @AllArgsConstructor @NoArgsConstructor @Builder
 public class InvoiceDto {
     private Long id;
 
@@ -197,7 +182,7 @@ public class InvoiceDto {
 
     private String customerName;
 
-    private String status; // UNPAID, PAID, CANCELLED
+    private String status; // UNPAID, PAID
 
     private String method;
 
@@ -218,6 +203,11 @@ public class InvoiceDetailDto {
     private BigDecimal price;
 
 }
+
+
+
+
+
 
 
 ```

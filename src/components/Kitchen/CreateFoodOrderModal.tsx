@@ -171,7 +171,7 @@ export const CreateFoodOrderModal: React.FC<CreateFoodOrderModalProps> = ({
                   .filter((f) => f.restaurantId === restaurantId)
                   .map((f) => (
                     <option key={f.id} value={f.id}>
-                      {f.name}
+                      {f.name || `Tầng ${f.index}`}
                     </option>
                   ))}
               </select>

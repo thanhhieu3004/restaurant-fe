@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { QrCode, X, Copy, Check, Download, Printer, RefreshCw, AlertCircle, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { QRCodeCanvas } from 'qrcode.react';
+import { QrCode, X, Copy, Check, Download, Printer, Sparkles, ExternalLink } from 'lucide-react';
 import type { TableEntity, Restaurant, Floor, RestaurantEntity } from '../../types/restaurant';
-import { useRestaurant } from '../../context/RestaurantContext';
 
 interface QrCodeModalProps {
   table: TableEntity;
@@ -18,62 +18,47 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { getTableQrBlob } = useRestaurant();
   const [copied, setCopied] = useState(false);
-  const [qrImageUrl, setQrImageUrl] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
+  // Default table identifier (e.g. TABLE-5-1 or table.qrCode)
+  const defaultTableCode = table?.qrCode || `TABLE-${table?.floorId || 1}-${table?.index ?? table?.tableNumber ?? table?.id}`;
+  
+  // Base origin (e.g. http://localhost:3000)
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+
+  // Editable URL state for maximum flexibility
+  const [targetUrl, setTargetUrl] = useState<string>(
+    `${origin}/customer/table/${encodeURIComponent(defaultTableCode)}`
+  );
+
+  // Sync state when table changes or modal opens
   useEffect(() => {
-    let objectUrl: string | null = null;
-    let isCancelled = false;
-
-    if (isOpen && table?.id) {
-      setIsLoading(true);
-      setError(null);
-      setQrImageUrl(null);
-
-      getTableQrBlob(table.id)
-        .then((blob) => {
-          if (!isCancelled) {
-            objectUrl = URL.createObjectURL(blob);
-            setQrImageUrl(objectUrl);
-            setIsLoading(false);
-          }
-        })
-        .catch((err: any) => {
-          if (!isCancelled) {
-            console.error(`Lỗi khi tải ảnh QR cho bàn #${table.id}:`, err);
-            setError(err?.message || 'Không thể tải ảnh mã QR từ máy chủ.');
-            setIsLoading(false);
-          }
-        });
+    if (isOpen && table) {
+      const code = table.qrCode || `TABLE-${table.floorId || 1}-${table.index ?? table.tableNumber ?? table.id}`;
+      setTargetUrl(`${origin}/customer/table/${encodeURIComponent(code)}`);
     }
-
-    return () => {
-      isCancelled = true;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [isOpen, table?.id, getTableQrBlob]);
+  }, [isOpen, table, origin]);
 
   if (!isOpen) return null;
 
-  const qrCodeValue = table.qrCode || `table-${table.floorId}-${table.tableNumber}`;
-  const orderUrl = `${window.location.origin}/customer/table/${encodeURIComponent(qrCodeValue)}`;
+  const tableNumText = table.index !== undefined ? `${table.index}` : (table.tableNumber || `${table.id}`);
 
   const handleCopyLink = () => {
-    navigator.clipboard.writeText(orderUrl);
+    navigator.clipboard.writeText(targetUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleDownloadQR = () => {
-    if (!qrImageUrl) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    // Convert canvas to image PNG and download
+    const image = canvas.toDataURL('image/png');
     const link = document.createElement('a');
-    link.href = qrImageUrl;
-    link.download = `QR_Code_Ban_${table.tableNumber || table.id}.png`;
+    link.href = image;
+    link.download = `QR_Ban_${tableNumText}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -81,22 +66,6 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
 
   const handlePrint = () => {
     window.print();
-  };
-
-  const handleRetry = () => {
-    if (!table?.id) return;
-    setIsLoading(true);
-    setError(null);
-    getTableQrImageBlobApi(table.id)
-      .then((blob) => {
-        const objectUrl = URL.createObjectURL(blob);
-        setQrImageUrl(objectUrl);
-        setIsLoading(false);
-      })
-      .catch((err: any) => {
-        setError(err?.message || 'Không thể tải ảnh mã QR.');
-        setIsLoading(false);
-      });
   };
 
   return (
@@ -110,7 +79,7 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-base leading-tight">Mã QR Gọi Món Bàn</h3>
-              <p className="text-xs text-slate-400">Dữ liệu mã QR trực tiếp từ Backend Service</p>
+              <p className="text-xs text-slate-400">Sinh mã QR trực tiếp tại Frontend theo liên kết</p>
             </div>
           </div>
           <button
@@ -142,43 +111,22 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
               </p>
             </div>
 
-            {/* Real Backend QR Code Image */}
-            <div className="w-48 h-48 mx-auto p-2 bg-white border border-slate-200 rounded-xl shadow-inner flex flex-col items-center justify-center relative group">
-              {isLoading ? (
-                <div className="flex flex-col items-center justify-center gap-2 text-slate-500">
-                  <RefreshCw className="w-8 h-8 animate-spin text-blue-600" />
-                  <span className="text-xs font-medium">Đang tải ảnh QR...</span>
-                </div>
-              ) : error ? (
-                <div className="flex flex-col items-center justify-center gap-2 p-2 text-red-600 text-center">
-                  <AlertCircle className="w-8 h-8" />
-                  <span className="text-xs font-medium leading-tight">{error}</span>
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="mt-1 px-2.5 py-1 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md font-semibold cursor-pointer"
-                  >
-                    Thử lại
-                  </button>
-                </div>
-              ) : qrImageUrl ? (
-                <img
-                  src={qrImageUrl}
-                  alt={`Mã QR Bàn ${table.tableNumber}`}
-                  className="w-full h-full object-contain rounded-lg"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="flex flex-col items-center justify-center text-slate-400 text-xs">
-                  <QrCode className="w-8 h-8 opacity-40 mb-1" />
-                  <span>Không có ảnh QR</span>
-                </div>
-              )}
+            {/* Frontend Generated Canvas QR Code */}
+            <div className="w-48 h-48 mx-auto p-2.5 bg-white border border-slate-200 rounded-xl shadow-inner flex items-center justify-center relative">
+              <QRCodeCanvas
+                ref={canvasRef}
+                value={targetUrl}
+                size={180}
+                level="H"
+                includeMargin={true}
+                bgColor="#FFFFFF"
+                fgColor="#0F172A"
+              />
             </div>
 
             <div className="pt-2 border-t border-slate-100">
               <span className="text-2xl font-black text-blue-600 tracking-wider">
-                BÀN: {table.tableNumber}
+                BÀN: {tableNumText}
               </span>
               <p className="text-[11px] text-slate-500 font-medium">
                 Sức chứa: {table.maxPerson} khách
@@ -186,28 +134,48 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
             </div>
           </div>
 
-          {/* Direct URL display */}
-          <div className="bg-slate-100 p-2.5 rounded-xl flex items-center justify-between text-xs text-slate-600 border border-slate-200">
-            <span className="truncate max-w-[240px] font-mono text-[11px]">
-              {orderUrl}
-            </span>
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className="inline-flex items-center gap-1 text-blue-600 font-bold hover:underline shrink-0 ml-2 cursor-pointer"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-emerald-600">Đã chép!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Sao chép</span>
-                </>
-              )}
-            </button>
+          {/* Direct URL input display */}
+          <div className="space-y-1.5 text-left">
+            <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+              Đường dẫn khi quét mã QR:
+            </label>
+            <div className="bg-slate-100 p-2.5 rounded-xl flex items-center justify-between text-xs text-slate-700 border border-slate-200 gap-2">
+              <input
+                type="text"
+                value={targetUrl}
+                onChange={(e) => setTargetUrl(e.target.value)}
+                className="flex-1 font-mono text-[11px] bg-transparent focus:outline-none text-slate-800 truncate"
+                title="Sửa đường dẫn mã QR nếu cần"
+              />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="inline-flex items-center gap-1 text-blue-600 font-bold hover:underline cursor-pointer text-xs"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="text-emerald-600">Đã chép!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Sao chép</span>
+                    </>
+                  )}
+                </button>
+                <a
+                  href={targetUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="p-1 text-slate-500 hover:text-blue-600 transition-colors"
+                  title="Mở liên kết trong tab mới"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -215,9 +183,8 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
           <button
             type="button"
-            disabled={!qrImageUrl || isLoading}
             onClick={handleDownloadQR}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 font-semibold text-xs transition-colors cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
           >
             <Download className="w-4 h-4 text-slate-500" />
             <span>Tải file PNG</span>

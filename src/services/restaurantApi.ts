@@ -1,5 +1,7 @@
 import { fetchWithAuth } from './apiClient';
-import type { RestaurantStatus } from '../types/restaurant';
+import type { RestaurantEntity } from '../types/restaurant';
+
+export type { RestaurantEntity };
 
 export interface ApiResponse<T> {
   message: string;
@@ -16,16 +18,6 @@ export interface RestaurantUpdateRequest {
   name: string;
   address: string;
   phone: string;
-}
-
-export interface RestaurantEntity {
-  id: number;
-  name: string;
-  address: string;
-  phone: string;
-  status: RestaurantStatus;
-  createdAt: string;
-  updatedAt: string;
 }
 
 const TOKEN_STORAGE_KEY = 'restaurant_os_auth_token';

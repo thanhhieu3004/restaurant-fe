@@ -424,7 +424,7 @@ export const RestaurantOverview: React.FC<OverviewProps> = ({ onNavigateTab }) =
                     {/* Top Row: Table Number & QR Code Button */}
                     <div className="flex items-center justify-between">
                       <span className="text-lg font-black text-slate-900 tracking-tight">
-                        {tbl.tableNumber}
+                        {tbl.index !== undefined ? `Bàn ${tbl.index}` : (tbl.tableNumber || `Bàn #${tbl.id}`)}
                       </span>
                       <button
                         type="button"

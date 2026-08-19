@@ -10,8 +10,8 @@ export interface Restaurant {
   address: string;
   phone: string;
   status: RestaurantStatus;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 // Alias Restaurant to RestaurantEntity for full compatibility
@@ -23,8 +23,8 @@ export interface Floor {
   index: number; // e.g. 1, 2, 3...
   name?: string; // Optional helper for display
   status: FloorStatus;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 // Alias Floor to FloorEntity for full compatibility
@@ -36,13 +36,14 @@ export interface FloorCreateRequest {
 }
 
 /**
- * Maps directly to backend TableEntity in TableController / tables table
+ * Maps directly to backend TableEntity in TableController / tables table (table-api.md)
  */
 export interface TableEntity {
   id: number;
   restaurantId?: number;
   floorId: number;
-  tableNumber: string;
+  index: number;
+  tableNumber?: string;
   qrCode?: string;
   status: TableStatus;
   maxPerson: number;
@@ -54,12 +55,27 @@ export interface TableEntity {
 export type Table = TableEntity;
 
 /**
- * Maps directly to backend CreateRequest in TableController
+ * Maps directly to backend CreateRequest in TableController (table-api.md):
+ * { floorId: Long, restaurantId: Long, index: int, qrCode: String, maxPerson: int }
  */
 export interface TableCreateRequest {
   floorId: number;
-  tableNumber: string;
-  capacity: number;
+  restaurantId: number;
+  index: number;
+  qrCode?: string;
+  maxPerson: number;
+  tableNumber?: string;
+  capacity?: number;
+}
+
+/**
+ * Maps directly to backend TableUpdateRequest in TableController (PUT /restaurant/api/table)
+ * TableUpdateRequest class in table-api.md:
+ * { maxPerson: int, qrCode: String, tableId: Long }
+ */
+export interface TableUpdateRequest {
+  tableId: number;
+  maxPerson: number;
   qrCode?: string;
 }
 
@@ -76,14 +92,15 @@ export interface TableReserveRequest {
 }
 
 /**
- * Maps directly to backend TableDto returned by /restaurant/api/table/qrCode/{qrCode}
+ * Maps directly to backend TableDto returned by /restaurant/api/table/qrCode/{qrCode} (table-api.md)
  */
 export interface TableDto {
   id: number;
   restaurantId: number;
   restaurantAddress?: string;
   floorId: number;
-  tableNumber: string;
+  index: number;
+  tableNumber?: string;
   qrCode: string;
   status: TableStatus | string;
   createdAt?: string;

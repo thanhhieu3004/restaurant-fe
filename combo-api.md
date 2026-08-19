@@ -7,7 +7,9 @@ public SecurityWebFilterChain springSecurityFilterChain(ServerHttpSecurity http)
         .csrf(csrf -> csrf.disable())
         .authorizeExchange(exchanges -> exchanges
             .pathMatchers("/identity/api/auth/login").permitAll()
+            .pathMatchers("/identity/api/auth/logout").permitAll()
             .pathMatchers("/identity/api/**").hasAnyRole("ADMIN")
+
             .pathMatchers("/kitchen/api/**").hasAnyRole("ADMIN", "KITCHEN")
 
             .pathMatchers("/order/api/order/table").permitAll()
@@ -89,11 +91,10 @@ public class ComboController {
         }
     }
 
-    @PutMapping("/{id}")
-    public ResponseEntity<ApiResponse<ComboDto>> update(@RequestBody ComboUpdateRequest request,
-                                                            @PathVariable Long id) {
+    @PutMapping()
+    public ResponseEntity<ApiResponse<ComboDto>> update(@RequestBody ComboUpdateRequest request) {
         try {
-            ComboDto createdCombo = comboService.update(id, request);
+            ComboDto createdCombo = comboService.update(request);
             ApiResponse<ComboDto> response = ApiResponse.<ComboDto>builder()
                     .message("Sửa combo thành công")
                     .body(createdCombo)
@@ -116,13 +117,11 @@ public class ComboController {
 
 
 dưới đây là các class liên quan:
-@AllArgsConstructor @NoArgsConstructor @Data @Builder
+
 public class ComboDto {
     private Long id;
 
     private String name;
-
-    private String status; // ACTIVE, INACTIVE
 
     private Instant createdAt;
 
@@ -151,6 +150,7 @@ public class ComboDetailRequest {
 
 
 public class ComboUpdateRequest {
+    private Long comboId;
     private String name;
     List<ComboDetailRequest> details;
 }

@@ -7,7 +7,6 @@ import {
   Trash2,
   AlertCircle,
   CheckCircle2,
-  XCircle,
   Calendar,
   X,
   RotateCw,
@@ -37,7 +36,6 @@ export const CategoryList: React.FC = () => {
   }, [refetchCategories]);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
 
   // Modal State for Add & Edit
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -67,15 +65,13 @@ export const CategoryList: React.FC = () => {
 
   // Filter Categories
   const filteredCategories = categories.filter((cat) => {
-    const matchesSearch = cat.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesStatus = statusFilter === 'ALL' || cat.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    return cat.name.toLowerCase().includes(searchQuery.toLowerCase());
   });
 
   // Calculate Metrics
   const totalCategories = categories.length;
-  const activeCategories = categories.filter((c) => c.status === 'ACTIVE').length;
-  const inactiveCategories = categories.filter((c) => c.status === 'INACTIVE').length;
+  const categoriesWithFoods = categories.filter((c) => foods.some((f) => f.categoryId === c.id)).length;
+  const emptyCategories = categories.filter((c) => !foods.some((f) => f.categoryId === c.id)).length;
 
   const handleOpenAdd = () => {
     setCategoryName('');
@@ -264,80 +260,48 @@ export const CategoryList: React.FC = () => {
             </div>
           </div>
           <p className="text-2xl font-bold text-slate-900 mt-2">{totalCategories}</p>
-          <p className="text-[11px] text-slate-400 mt-1 font-mono">GET /api/category</p>
+          <p className="text-[11px] text-slate-400 mt-1 font-mono">GET /menu/api/category</p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Đang hoạt động</span>
+            <span className="text-xs font-semibold text-slate-500">Đang chứa món ăn</span>
             <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4" />
+              <Tag className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{activeCategories}</p>
-          <p className="text-[11px] text-emerald-600 font-medium mt-1">Sẵn sàng phục vụ thực khách</p>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{categoriesWithFoods}</p>
+          <p className="text-[11px] text-emerald-600 font-medium mt-1">Danh mục đã có thực đơn</p>
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">Tạm dừng / Khóa</span>
-            <div className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
-              <XCircle className="w-4 h-4" />
+            <span className="text-xs font-semibold text-slate-500">Danh mục trống</span>
+            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+              <AlertCircle className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-2">{inactiveCategories}</p>
-          <p className="text-[11px] text-slate-400 mt-1">Ẩn trên menu QR & POS</p>
+          <p className="text-2xl font-bold text-slate-900 mt-2">{emptyCategories}</p>
+          <p className="text-[11px] text-amber-600 font-medium mt-1">Chưa liên kết món ăn nào</p>
         </div>
       </div>
 
       {/* Filters & Search Toolbar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
+        <div className="relative w-full sm:w-96">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             id="search-category-input"
-            placeholder="Tìm theo tên danh mục..."
+            placeholder="Tìm kiếm danh mục theo tên..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
           />
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-medium w-full sm:w-auto justify-center sm:justify-end">
-          <button
-            type="button"
-            onClick={() => setStatusFilter('ALL')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'ALL'
-                ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Tất cả ({totalCategories})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('ACTIVE')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'ACTIVE'
-                ? 'bg-white text-emerald-700 font-semibold shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Hoạt động ({activeCategories})
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('INACTIVE')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'INACTIVE'
-                ? 'bg-white text-slate-700 font-semibold shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Tạm dừng ({inactiveCategories})
-          </button>
+        <div className="text-xs font-semibold text-slate-500">
+          Hiển thị: <span className="text-slate-900 font-bold">{filteredCategories.length}</span> / {totalCategories} danh mục
         </div>
       </div>
 
@@ -382,8 +346,8 @@ export const CategoryList: React.FC = () => {
                   <th className="py-3.5 px-4">ID</th>
                   <th className="py-3.5 px-4">Tên danh mục (name)</th>
                   <th className="py-3.5 px-4 text-center">Số món liên kết</th>
-                  <th className="py-3.5 px-4">Trạng thái (status)</th>
-                  <th className="py-3.5 px-4">Ngày cập nhật</th>
+                  <th className="py-3.5 px-4">Ngày tạo (createdAt)</th>
+                  <th className="py-3.5 px-4">Ngày cập nhật (updatedAt)</th>
                   <th className="py-3.5 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
@@ -414,18 +378,13 @@ export const CategoryList: React.FC = () => {
                           <span>{foodCount} món</span>
                         </span>
                       </td>
-                      <td className="py-3.5 px-4">
-                        {cat.status === 'ACTIVE' ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                            ACTIVE
+                      <td className="py-3.5 px-4 text-slate-500 text-[11px]">
+                        <div className="flex items-center gap-1">
+                          <Calendar className="w-3 h-3 text-slate-400" />
+                          <span>
+                            {cat.createdAt ? new Date(cat.createdAt).toLocaleDateString('vi-VN') : '—'}
                           </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                            INACTIVE
-                          </span>
-                        )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-slate-500 text-[11px]">
                         <div className="flex items-center gap-1">
@@ -688,12 +647,15 @@ export const CategoryList: React.FC = () => {
 
             <div className="text-center space-y-1">
               <h3 className="text-base font-bold text-slate-900">
-                Xác nhận xóa danh mục?
+                Xác nhận xóa hẳn danh mục?
               </h3>
               <p className="text-xs text-slate-500">
                 Bạn có chắc chắn muốn xóa danh mục{' '}
                 <span className="font-bold text-slate-900">"{deletingCategory.name}"</span> (ID: #{deletingCategory.id})?
               </p>
+              <div className="p-2.5 bg-rose-50 border border-rose-100 rounded-xl text-[11px] text-rose-700 font-medium text-left">
+                ⚠️ <span className="font-bold">Lưu ý:</span> Hành động này sẽ <span className="font-bold underline">xóa hoàn toàn (hard delete)</span> bản ghi danh mục khỏi cơ sở dữ liệu backend và không thể khôi phục lại.
+              </div>
               <p className="text-[11px] font-mono text-slate-400 mt-1">
                 DELETE /menu/api/category/{deletingCategory.id}
               </p>

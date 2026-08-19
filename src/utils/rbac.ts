@@ -112,6 +112,7 @@ export const BACKEND_SECURITY_RULES: BackendSecurityRule[] = [
     roles: ['ADMIN', 'WAITER'],
     description: 'Tạo phiếu thanh toán, xuất hóa đơn & xác nhận thanh toán POS',
     springSecurityMatcher: '.pathMatchers("/payment/api/**").hasAnyRole("WAITER", "ADMIN")',
+    associatedTabs: ['payments'],
   },
   {
     path: '/customer/api/**',
@@ -136,6 +137,7 @@ export const TAB_PERMISSIONS: Record<NavigationTab, KeycloakRole[]> = {
   foods: ['ADMIN', 'KITCHEN', 'WAITER'],
   combos: ['ADMIN', 'KITCHEN'],
   orders: ['ADMIN', 'WAITER'],
+  payments: ['ADMIN', 'WAITER'],
   kitchen: ['ADMIN', 'KITCHEN'],
   customers: ['ADMIN', 'WAITER'],
   staff: ['ADMIN'],

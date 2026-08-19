@@ -103,7 +103,7 @@ export const TableReserveModal: React.FC<TableReserveModalProps> = ({
         <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
           <div className="flex items-center gap-2 text-slate-700 font-bold">
             <Table2 className="w-4 h-4 text-amber-600" />
-            <span>Bàn #{table.tableNumber}</span>
+            <span>{table.index !== undefined ? `Bàn ${table.index}` : `Bàn #${table.tableNumber || table.id}`}</span>
             <span className="font-normal text-slate-500">(ID: #{table.id})</span>
           </div>
           <div className="flex items-center gap-3 text-slate-500">

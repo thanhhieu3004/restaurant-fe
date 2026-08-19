@@ -10,6 +10,7 @@ import { OrderProvider } from '../../context/OrderContext';
 import { ReservationProvider } from '../../context/ReservationContext';
 import { CustomerProvider } from '../../context/CustomerContext';
 import { StaffProvider } from '../../context/StaffContext';
+import { PaymentProvider } from '../../context/PaymentContext';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { LoginScreen } from '../Auth/LoginScreen';
 import { TokenPayloadInspectorModal } from '../Auth/TokenPayloadInspectorModal';
@@ -82,17 +83,21 @@ export const CustomerRouteLayout: React.FC = () => {
 
 const DataProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
-    <RestaurantProvider>
-      <ReservationProvider>
-        <MenuProvider>
-          <OrderProvider>
-            <CustomerProvider>
-              <StaffProvider>{children}</StaffProvider>
-            </CustomerProvider>
-          </OrderProvider>
-        </MenuProvider>
-      </ReservationProvider>
-    </RestaurantProvider>
+    <AuthProvider>
+      <RestaurantProvider>
+        <ReservationProvider>
+          <MenuProvider>
+            <OrderProvider>
+              <CustomerProvider>
+                <StaffProvider>
+                  <PaymentProvider>{children}</PaymentProvider>
+                </StaffProvider>
+              </CustomerProvider>
+            </OrderProvider>
+          </MenuProvider>
+        </ReservationProvider>
+      </RestaurantProvider>
+    </AuthProvider>
   );
 };
 
@@ -114,14 +119,14 @@ const ProtectedAdminLayoutInner: React.FC = () => {
     return <LoginScreen />;
   }
 
-  return <DataProviders><Outlet /></DataProviders>;
+  return <Outlet />;
 };
 
 export const AdminLayout: React.FC = () => {
   return (
-    <AuthProvider>
+    <DataProviders>
       <ProtectedAdminLayoutInner />
-    </AuthProvider>
+    </DataProviders>
   );
 };
 

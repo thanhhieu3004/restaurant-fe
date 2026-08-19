@@ -34,6 +34,7 @@ const tabTitles: Record<NavigationTab, { title: string; category: string }> = {
   foods: { title: 'Danh sách món ăn', category: 'Quản lý món ăn' },
   combos: { title: 'Quản lý Combo & Chi tiết Combo', category: 'Quản lý món ăn' },
   orders: { title: 'Danh sách đơn đặt món', category: 'Đơn hàng & POS' },
+  payments: { title: 'Quản lý hóa đơn & thanh toán', category: 'Tài chính & POS' },
   kitchen: { title: 'Điều phối bếp nấu (KDS)', category: 'Vận hành bếp' },
   customers: { title: 'Danh sách khách hàng', category: 'Khách hàng' },
   staff: { title: 'Danh sách nhân viên & phân quyền', category: 'Nhân sự' },

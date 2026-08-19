@@ -17,6 +17,7 @@ import { CategoryList } from './Menu/CategoryList';
 import { FoodList } from './Menu/FoodList';
 import { ComboList } from './Menu/ComboList';
 import { OrderList } from './Order/OrderList';
+import { PaymentList } from './Payment/PaymentList';
 import { KitchenView } from './Kitchen/KitchenView';
 import { ReservationList } from './Reservation/ReservationList';
 import { CustomerList } from './Customer/CustomerList';
@@ -78,6 +79,10 @@ export const MainContentPlaceholder: React.FC<MainContentProps> = ({
     return <OrderList />;
   }
 
+  if (activeTab === 'payments') {
+    return <PaymentList />;
+  }
+
   if (activeTab === 'kitchen') {
     return <KitchenView />;
   }
@@ -102,6 +107,7 @@ export const MainContentPlaceholder: React.FC<MainContentProps> = ({
       | 'foods'
       | 'combos'
       | 'orders'
+      | 'payments'
       | 'kitchen'
       | 'customers'
       | 'staff'

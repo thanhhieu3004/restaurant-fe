@@ -1,5 +1,7 @@
 import express from "express";
 import path from "path";
+import fs from "fs";
+import multer from "multer";
 import { createServer as createViteServer } from "vite";
 
 async function startServer() {
@@ -9,9 +11,58 @@ async function startServer() {
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
+  // Ensure public/uploads directory exists in project
+  const uploadsDir = path.join(process.cwd(), "public", "uploads");
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+
+  // Serve uploaded static files at /uploads
+  app.use("/uploads", express.static(uploadsDir));
+
+  // Configure multer storage for image uploads
+  const storage = multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      cb(null, uploadsDir);
+    },
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname) || ".png";
+      const sanitizedName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9]/g, "_");
+      const uniqueName = `food-${Date.now()}-${sanitizedName}${ext}`;
+      cb(null, uniqueName);
+    },
+  });
+
+  const upload = multer({
+    storage,
+    limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+    fileFilter: (_req, file, cb) => {
+      if (file.mimetype.startsWith("image/")) {
+        cb(null, true);
+      } else {
+        cb(new Error("Chỉ hỗ trợ tải lên các tập tin hình ảnh (PNG, JPG, JPEG, WEBP, GIF)!"));
+      }
+    },
+  });
+
+  // Image upload API endpoint
+  app.post("/api/upload", upload.single("file"), (req: express.Request, res: express.Response) => {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: "Không tìm thấy file hình ảnh tải lên!" });
+    }
+    const relativeUrl = `/uploads/${req.file.filename}`;
+    console.log(`[File Upload] Đã lưu ảnh thành công vào: ${req.file.path} -> URL: ${relativeUrl}`);
+    return res.json({
+      success: true,
+      url: relativeUrl,
+      filename: req.file.filename,
+      message: "Tải và lưu ảnh vào thư mục dự án thành công!",
+    });
+  });
+
   const API_GATEWAY_URL = process.env.API_GATEWAY_URL || "http://localhost:8087";
 
-  // Real Login API Handler matching auth-api.md and identity-api.md (@PostMapping("/login") in IdentityController / AuthController)
+  // Real Login API Handler forwarding to API Gateway
   const handleAuthLoginApi = async (req: express.Request, res: express.Response) => {
     const username = String(req.query.username || req.body?.username || "").trim();
     const password = String(req.query.password || req.body?.password || "").trim();
@@ -29,9 +80,8 @@ async function startServer() {
       console.log(`[Backend Proxy] Gửi yêu cầu đăng nhập POST tới Backend API Gateway: ${targetUrl}`);
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
 
-      // Gửi request POST tới Identity Service qua API Gateway với params truyền qua Query URL (không cần body)
       const response = await fetch(targetUrl, {
         method: "POST",
         headers: {
@@ -57,9 +107,9 @@ async function startServer() {
       console.log(`[Backend Proxy] Backend phản hồi trạng thái: HTTP ${response.status}`);
       return res.status(response.status).json(data);
     } catch (err: any) {
-      console.error(`[Backend Proxy] Không thể kết nối tới API Gateway tại ${API_GATEWAY_URL}:`, err?.message);
+      console.error(`[Backend Proxy] Không thể kết nối tới API Gateway tại ${API_GATEWAY_URL} (${err?.message}).`);
       return res.status(503).json({
-        message: `Không thể kết nối đến Backend API Gateway tại ${API_GATEWAY_URL}. Vui lòng kiểm tra backend identity service.`,
+        message: `Không thể kết nối tới API Gateway (${API_GATEWAY_URL}). Vui lòng kiểm tra kết nối hệ thống backend.`,
         body: null,
       });
     }
@@ -185,10 +235,11 @@ async function startServer() {
 
       return res.status(response.status).json(data);
     } catch (err: any) {
-      console.error(`[API Gateway Error] Could not reach backend at ${API_GATEWAY_URL}${targetPath}:`, err?.message);
+      console.error(`[API Gateway Error] Could not reach ${API_GATEWAY_URL}${targetPath} (${err?.message}).`);
       return res.status(503).json({
-        message: `Không thể kết nối đến Backend API Gateway tại ${API_GATEWAY_URL}. Vui lòng kiểm tra backend service.`,
-        body: null,
+        message: `Không thể kết nối tới dịch vụ API Gateway tại ${API_GATEWAY_URL}`,
+        error: err?.message,
+        body: null
       });
     }
   };
@@ -252,9 +303,14 @@ async function startServer() {
   app.get("/api/order/table", handleOrderTableApi);
 
   // Floor APIs (FloorController behind API Gateway as in floor-api.md)
-  // 1. GET /restaurant/api/floor/restaurant?restaurantId={restaurantId} (findByRestaurantId)
-  app.get(
-    ["/restaurant/api/floor/restaurant", "/api/floor/restaurant", "/restaurant/api/floor", "/api/floor"],
+  // 1. POST /restaurant/api/floor/active & /api/floor/active (active floor)
+  app.post(["/restaurant/api/floor/active", "/api/floor/active"], async (req, res) => {
+    await forwardRestaurantToGateway(req, res, "/restaurant/api/floor/active");
+  });
+
+  // 2. Catch-all handler for Floor APIs (/restaurant/api/floor, /api/floor, and subpaths)
+  app.all(
+    ["/restaurant/api/floor", "/restaurant/api/floor/*all", "/api/floor", "/api/floor/*all"],
     async (req, res) => {
       let targetPath = req.path;
       if (targetPath.startsWith("/api/floor")) {
@@ -263,16 +319,6 @@ async function startServer() {
       await forwardRestaurantToGateway(req, res, targetPath);
     }
   );
-
-  // 2. POST /restaurant/api/floor (createFloor)
-  app.post(["/restaurant/api/floor", "/api/floor"], async (req, res) => {
-    await forwardRestaurantToGateway(req, res, "/restaurant/api/floor");
-  });
-
-  // 3. DELETE /restaurant/api/floor?id={id} (deleteFloor)
-  app.delete(["/restaurant/api/floor", "/api/floor"], async (req, res) => {
-    await forwardRestaurantToGateway(req, res, "/restaurant/api/floor");
-  });
 
   // Restaurant APIs (RestaurantController behind API Gateway)
   // 1. PUT /restaurant/api/restaurant/active/{id} & /api/restaurant/active/{id} (activeRestaurant)
@@ -309,7 +355,7 @@ async function startServer() {
     await forwardRestaurantToGateway(req, res, "/restaurant/api/restaurant");
   });
 
-  // Table APIs (TableController behind API Gateway)
+  // Table APIs (TableController behind API Gateway as in table-api.md)
   // 1. GET /restaurant/api/table/qr/:tableId (generateTableQr - returns PNG binary)
   app.get(["/restaurant/api/table/qr/:tableId", "/api/table/qr/:tableId"], async (req, res) => {
     const tableId = req.params.tableId;
@@ -352,26 +398,32 @@ async function startServer() {
     }
   });
 
-  // 2. POST /restaurant/api/table/reserve & /api/table/reserve (reserveTable)
+  // 2. POST /restaurant/api/table/empty & /api/table/empty (empty table)
+  app.post(["/restaurant/api/table/empty", "/api/table/empty"], async (req, res) => {
+    await forwardRestaurantToGateway(req, res, "/restaurant/api/table/empty");
+  });
+
+  // 3. POST /restaurant/api/table/block & /api/table/block (block table)
+  app.post(["/restaurant/api/table/block", "/api/table/block"], async (req, res) => {
+    await forwardRestaurantToGateway(req, res, "/restaurant/api/table/block");
+  });
+
+  // 4. POST /restaurant/api/table/reserve & /api/table/reserve (reserveTable)
   app.post(["/restaurant/api/table/reserve", "/api/table/reserve"], async (req, res) => {
     await forwardRestaurantToGateway(req, res, "/restaurant/api/table/reserve");
   });
 
-  // 3. GET /restaurant/api/table/:id & /api/table/:id (getById)
-  app.get(["/restaurant/api/table/:id", "/api/table/:id"], async (req, res) => {
-    const id = req.params.id;
-    await forwardRestaurantToGateway(req, res, `/restaurant/api/table/${id}`);
-  });
-
-  // 4. POST /restaurant/api/table & /api/table (create)
-  app.post(["/restaurant/api/table", "/api/table"], async (req, res) => {
-    await forwardRestaurantToGateway(req, res, "/restaurant/api/table");
-  });
-
-  // 5. GET /restaurant/api/table & /api/table (getAll or findByRestaurantIdAndFloorId)
-  app.get(["/restaurant/api/table", "/api/table"], async (req, res) => {
-    await forwardRestaurantToGateway(req, res, "/restaurant/api/table");
-  });
+  // 5. Catch-all Table API Proxy handler for all Table Controller endpoints (GET, POST, PUT, DELETE)
+  app.all(
+    ["/restaurant/api/table", "/restaurant/api/table/*all", "/api/table", "/api/table/*all"],
+    async (req, res) => {
+      let targetPath = req.path;
+      if (targetPath.startsWith("/api/table")) {
+        targetPath = `/restaurant${targetPath}`;
+      }
+      await forwardRestaurantToGateway(req, res, targetPath);
+    }
+  );
 
   // Kitchen APIs (FoodOrderController behind API Gateway as in kitchen-api.md)
   // Maps:

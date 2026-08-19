@@ -1,5 +1,7 @@
 import { fetchWithAuth } from './apiClient';
-import type { FloorStatus } from '../types/restaurant';
+import type { FloorEntity } from '../types/restaurant';
+
+export type { FloorEntity };
 
 export interface ApiResponse<T> {
   message: string;
@@ -9,16 +11,6 @@ export interface ApiResponse<T> {
 export interface FloorCreateRequest {
   index: number;
   restaurantId: number;
-}
-
-export interface FloorEntity {
-  id: number;
-  restaurantId: number;
-  index: number;
-  name?: string;
-  status: FloorStatus;
-  createdAt?: string;
-  updatedAt?: string;
 }
 
 const TOKEN_STORAGE_KEY = 'restaurant_os_auth_token';

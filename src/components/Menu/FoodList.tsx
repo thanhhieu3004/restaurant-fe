@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Utensils,
   Search,
@@ -18,9 +18,14 @@ import {
   ChevronsRight,
   RotateCw,
   RefreshCw,
+  Upload,
+  Image as ImageIcon,
+  FolderCheck,
+  FileImage,
 } from 'lucide-react';
 import { useMenu } from '../../context/MenuContext';
 import type { Food, FoodStatus } from '../../types/food';
+import { uploadImageApi } from '../../services/foodApi';
 
 const PRESET_IMAGES = [
   { label: 'Lẩu Thái', url: 'https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=600&q=80' },
@@ -45,13 +50,6 @@ export const FoodList: React.FC = () => {
     refetchCategories,
   } = useMenu();
 
-  useEffect(() => {
-    refetchFoods();
-    if (categories.length === 0) {
-      refetchCategories();
-    }
-  }, [refetchFoods, refetchCategories, categories.length]);
-
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | FoodStatus>('ALL');
@@ -75,9 +73,53 @@ export const FoodList: React.FC = () => {
   const [status, setStatus] = useState<FoodStatus>('ACTIVE');
   const [formError, setFormError] = useState('');
 
+  // Image Upload State
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [uploadSuccessMsg, setUploadSuccessMsg] = useState('');
+  const [uploadErrorMsg, setUploadErrorMsg] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileUpload = async (file: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setUploadErrorMsg('Vui lòng chọn tập tin hình ảnh hợp lệ (PNG, JPG, JPEG, WEBP, GIF)!');
+      return;
+    }
+
+    setIsUploadingImage(true);
+    setUploadErrorMsg('');
+    setUploadSuccessMsg('');
+
+    try {
+      const res = await uploadImageApi(file);
+      if (res.success && res.data) {
+        setUrl(res.data);
+        setUploadSuccessMsg(`Ảnh đã tải lên thành công và lưu tại thư mục: public${res.data}`);
+      } else {
+        setUploadErrorMsg(res.error || res.message || 'Không thể tải ảnh lên máy chủ.');
+      }
+    } catch (err: any) {
+      setUploadErrorMsg(err?.message || 'Có lỗi xảy ra khi tải ảnh lên.');
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
   // Delete Confirm State
   const [deletingFood, setDeletingFood] = useState<Food | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    refetchFoods();
+    refetchCategories();
+  }, [refetchFoods, refetchCategories]);
+
+  // Refetch categories whenever the Add or Edit Modal is opened
+  useEffect(() => {
+    if (isAddModalOpen || editingFood) {
+      refetchCategories();
+    }
+  }, [isAddModalOpen, editingFood, refetchCategories]);
 
   // Toast / Feedback message
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -147,16 +189,22 @@ export const FoodList: React.FC = () => {
   };
 
   const handleOpenAdd = () => {
+    refetchCategories();
     setName('');
     setPrice(120000);
     setUrl(PRESET_IMAGES[0].url);
-    setCategoryId(categories[0]?.id || 1);
+    if (categories.length > 0) {
+      setCategoryId(categories[0].id);
+    }
     setStatus('ACTIVE');
     setFormError('');
+    setUploadSuccessMsg('');
+    setUploadErrorMsg('');
     setIsAddModalOpen(true);
   };
 
   const handleOpenEdit = (food: Food) => {
+    refetchCategories();
     setEditingFood(food);
     setName(food.name);
     setPrice(food.price);
@@ -164,6 +212,8 @@ export const FoodList: React.FC = () => {
     setCategoryId(food.categoryId);
     setStatus(food.status);
     setFormError('');
+    setUploadSuccessMsg('');
+    setUploadErrorMsg('');
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -251,21 +301,21 @@ export const FoodList: React.FC = () => {
   };
 
   const handleQuickStatusToggle = async (food: Food) => {
-    const nextStatus: FoodStatus = food.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-
     try {
-      const res = await updateFood(food.id, {
-        name: food.name,
-        price: food.price,
-        url: food.url,
-        categoryId: food.categoryId,
-        status: nextStatus,
-      });
-
-      if (res.success) {
-        showToast(`Đã chuyển trạng thái món sang ${nextStatus}`);
+      if (food.status === 'ACTIVE') {
+        const res = await deleteFood(food.id);
+        if (res.success) {
+          showToast(res.message || 'Đã chuyển trạng thái món sang INACTIVE');
+        } else {
+          showToast(res.message || 'Lỗi chuyển trạng thái', 'error');
+        }
       } else {
-        showToast(res.message || 'Lỗi chuyển trạng thái', 'error');
+        const res = await reactivateFood(food.id);
+        if (res.success) {
+          showToast(res.message || 'Kích hoạt lại món ăn (ACTIVE) thành công!');
+        } else {
+          showToast(res.message || 'Lỗi kích hoạt lại món ăn', 'error');
+        }
       }
     } catch (err: any) {
       showToast(err?.message || 'Lỗi kết nối máy chủ', 'error');
@@ -577,7 +627,7 @@ export const FoodList: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleQuickStatusToggle(food)}
-                            title="Bấm để chuyển nhanh trạng thái (gọi PUT /api/food/{id})"
+                            title="Bấm để chuyển nhanh trạng thái (gọi POST /api/food/active/{foodId} hoặc PUT /api/food/delete/{id})"
                             className="cursor-pointer group/btn inline-block"
                           >
                             {food.status === 'ACTIVE' ? (
@@ -943,12 +993,12 @@ export const FoodList: React.FC = () => {
                   <div className="relative">
                     <input
                       type="number"
-                      step={5000}
+                      step="any"
                       value={price}
                       onChange={(e) => setPrice(Number(e.target.value))}
                       className="w-full pl-3 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
                       required
-                      min={1000}
+                      min={0}
                     />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
                       ₫
@@ -960,20 +1010,31 @@ export const FoodList: React.FC = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">
-                    Danh mục món (categoryId) <span className="text-rose-500">*</span>
+                  <label className="text-xs font-semibold text-slate-700 flex items-center justify-between">
+                    <span>
+                      Danh mục món (categoryId) <span className="text-rose-500">*</span>
+                    </span>
+                    {isLoadingCategories && (
+                      <span className="text-[10px] text-blue-600 font-normal flex items-center gap-1">
+                        <RefreshCw className="w-3 h-3 animate-spin" /> Đang tải API...
+                      </span>
+                    )}
                   </label>
                   <select
+                    id="food-category-select"
                     value={categoryId}
                     onChange={(e) => setCategoryId(Number(e.target.value))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
+                    disabled={isLoadingCategories}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer disabled:opacity-60"
                   >
-                    {categories.length === 0 ? (
-                      <option value={1}>Danh mục mặc định (1)</option>
+                    {isLoadingCategories ? (
+                      <option value="">Đang gọi API GET /menu/api/category...</option>
+                    ) : categories.length === 0 ? (
+                      <option value={1}>Chưa có danh mục (Mặc định ID #1)</option>
                     ) : (
                       categories.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name}
+                          {c.name} (ID: #{c.id})
                         </option>
                       ))
                     )}
@@ -981,39 +1042,149 @@ export const FoodList: React.FC = () => {
                 </div>
               </div>
 
-              {/* Image URL & Presets */}
-              <div className="space-y-2">
-                <label className="text-xs font-semibold text-slate-700">
-                  Đường dẫn ảnh món ăn (url)
-                </label>
+              {/* Image Upload & Selection */}
+              <div className="space-y-3 p-3 bg-slate-50/80 rounded-2xl border border-slate-200">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <ImageIcon className="w-4 h-4 text-blue-600" />
+                    <span>Hình ảnh món ăn (Upload & Lưu vào thư mục)</span>
+                  </label>
+                  <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                    public/uploads/
+                  </span>
+                </div>
+
+                {/* File Input (Hidden) */}
                 <input
-                  type="text"
-                  placeholder="https://..."
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                  type="file"
+                  ref={fileInputRef}
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleFileUpload(file);
+                  }}
                 />
 
-                {/* Preset Thumbnails */}
-                <div>
-                  <span className="text-[11px] text-slate-500 block mb-1">
-                    Gợi ý ảnh mẫu nhanh:
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {PRESET_IMAGES.map((img, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setUrl(img.url)}
-                        className={`text-[11px] px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${
-                          url === img.url
-                            ? 'bg-blue-50 border-blue-400 text-blue-700 font-bold'
-                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {img.label}
-                      </button>
-                    ))}
+                {/* Upload Button / Drag-Drop Box */}
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) handleFileUpload(file);
+                  }}
+                  className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition-all ${
+                    isUploadingImage
+                      ? 'border-blue-400 bg-blue-50/50'
+                      : 'border-slate-300 hover:border-blue-500 hover:bg-blue-50/30'
+                  }`}
+                >
+                  {isUploadingImage ? (
+                    <div className="flex flex-col items-center justify-center gap-2 py-2">
+                      <RefreshCw className="w-6 h-6 text-blue-600 animate-spin" />
+                      <span className="text-xs font-semibold text-blue-700">
+                        Đang lưu ảnh vào thư mục public/uploads...
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center gap-1.5">
+                      <div className="w-9 h-9 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center shadow-2xs">
+                        <Upload className="w-4 h-4" />
+                      </div>
+                      <p className="text-xs font-bold text-slate-800">
+                        Bấm để chọn ảnh từ máy tính hoặc kéo thả vào đây
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        Hỗ trợ PNG, JPG, JPEG, WEBP, GIF (Tối đa 10MB)
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Upload Messages */}
+                {uploadSuccessMsg && (
+                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-[11px] font-medium flex items-center gap-2">
+                    <FolderCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="break-all">{uploadSuccessMsg}</span>
+                  </div>
+                )}
+
+                {uploadErrorMsg && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[11px] font-medium flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{uploadErrorMsg}</span>
+                  </div>
+                )}
+
+                {/* Image Preview & Manual URL */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-3">
+                    {/* Live Preview Box */}
+                    {url ? (
+                      <div className="relative w-16 h-16 rounded-xl border border-slate-200 overflow-hidden shrink-0 bg-slate-100 shadow-2xs">
+                        <img
+                          src={url}
+                          alt="Xem trước món ăn"
+                          className="w-full h-full object-cover"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src =
+                              'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-16 h-16 rounded-xl border border-dashed border-slate-300 flex flex-col items-center justify-center shrink-0 bg-white text-slate-400">
+                        <FileImage className="w-5 h-5" />
+                        <span className="text-[9px]">Chưa có ảnh</span>
+                      </div>
+                    )}
+
+                    {/* Manual URL Input */}
+                    <div className="flex-1 space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-600 block">
+                        Đường dẫn URL / Thư mục ảnh (url)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="VD: /uploads/food-1724000000.png hoặc https://..."
+                        value={url}
+                        onChange={(e) => {
+                          setUrl(e.target.value);
+                          setUploadSuccessMsg('');
+                          setUploadErrorMsg('');
+                        }}
+                        className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Preset Thumbnails */}
+                  <div>
+                    <span className="text-[10px] font-medium text-slate-500 block mb-1">
+                      Hoặc chọn nhanh ảnh gợi ý sẵn:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PRESET_IMAGES.map((img, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setUrl(img.url);
+                            setUploadSuccessMsg('');
+                            setUploadErrorMsg('');
+                          }}
+                          className={`text-[10px] px-2 py-0.5 rounded-lg border transition-all cursor-pointer ${
+                            url === img.url
+                              ? 'bg-blue-600 border-blue-600 text-white font-bold shadow-2xs'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {img.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
