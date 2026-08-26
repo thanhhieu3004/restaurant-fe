@@ -1,0 +1,11 @@
+{
+  "remoteName": "origin",
+  "projects": [
+    {
+      "id": "prj_IAJng97yptA8917pxPwOIcio3PF3",
+      "name": "restaurant-fe",
+      "directory": ".",
+      "orgId": "team_ChUOS7xM1x2X5V4aQqByrSrt"
+    }
+  ]
+}

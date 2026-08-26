@@ -4,21 +4,46 @@ import fs from "fs";
 import multer from "multer";
 import { createServer as createViteServer } from "vite";
 
-async function startServer() {
-  const app = express();
-  const PORT = 3000;
+export const app = express();
+const PORT = 3000;
 
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-  // Ensure public/uploads directory exists in project
-  const uploadsDir = path.join(process.cwd(), "public", "uploads");
+// Middleware to handle Vercel Serverless Function rewrites
+app.use((req, _res, next) => {
+  if (req.url.startsWith("/api/server")) {
+    const parsedUrl = new URL(req.url, "http://localhost");
+    const pathParam = parsedUrl.searchParams.get("path");
+    if (pathParam) {
+      req.url = pathParam;
+    } else {
+      req.url = req.url.replace(/^\/api\/server/, "");
+      if (!req.url.startsWith("/")) {
+        req.url = "/" + req.url;
+      }
+    }
+  }
+  next();
+});
+
+// Ensure uploads directory exists in project or /tmp for Vercel Serverless environment
+const uploadsDir = process.env.VERCEL
+  ? path.join("/tmp", "uploads")
+  : path.join(process.cwd(), "public", "uploads");
+
+try {
   if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
+} catch (err) {
+  console.warn("[File Upload] Could not create uploads directory:", err);
+}
 
-  // Serve uploaded static files at /uploads
-  app.use("/uploads", express.static(uploadsDir));
+// Serve uploaded static files at /uploads
+app.use("/uploads", express.static(uploadsDir));
+
+async function startStandaloneServer() {
 
   // Configure multer storage for image uploads
   const storage = multer.diskStorage({
@@ -515,24 +540,30 @@ async function startServer() {
 
 
 
-  // Vite development mode integration
-  if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*all", (_req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+  // Vite development mode integration (only for local / standalone node process)
+  if (!process.env.VERCEL) {
+    if (process.env.NODE_ENV !== "production") {
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: "spa",
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distPath = path.join(process.cwd(), "dist");
+      app.use(express.static(distPath));
+      app.get("*all", (_req, res) => {
+        res.sendFile(path.join(distPath, "index.html"));
+      });
+    }
+
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server is running at http://0.0.0.0:${PORT}`);
     });
   }
-
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server is running at http://0.0.0.0:${PORT}`);
-  });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startStandaloneServer();
+}
+
+export default app;
