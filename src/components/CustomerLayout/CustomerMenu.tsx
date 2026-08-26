@@ -70,10 +70,8 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
   // Modal Detail State
   const [inspectFood, setInspectFood] = useState<Food | null>(null);
 
-  // Active Categories (Exclude Inactive)
-  const activeCategories = useMemo(() => {
-    return categories.filter((c) => c.status === 'ACTIVE');
-  }, [categories]);
+  // Active Categories (categories are hard-deleted on deletion in backend DB)
+  const activeCategories = categories;
 
   // Enriched Active Combos with Details
   const activeCombosWithDetails = useMemo(() => {
@@ -167,10 +165,10 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
 
   // Filtered Foods Array (API data filtered on frontend by search, status, sorting)
   const filteredFoods = useMemo(() => {
-    let list = baseFoodsList.filter((f) => f.status !== 'INACTIVE');
+    let list = baseFoodsList.filter((f) => f.status === 'ACTIVE');
 
     if (onlyAvailable) {
-      list = list.filter((f) => f.status === 'AVAILABLE');
+      list = list.filter((f) => f.status === 'ACTIVE');
     }
 
     if (searchQuery.trim()) {
@@ -677,7 +675,7 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {paginatedFoods.map((food) => {
                 const qty = getItemQuantityInCart(food.id);
-                const isAvailable = food.status === 'AVAILABLE';
+                const isAvailable = food.status === 'ACTIVE';
                 const catName = categories.find((c) => c.id === food.categoryId)?.name || '';
 
                 return (

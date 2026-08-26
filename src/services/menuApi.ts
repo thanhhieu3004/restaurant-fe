@@ -47,7 +47,6 @@ export function normalizeCategory(item: any): Category {
   return {
     id: Number(item.id || item.categoryId || 0),
     name: String(item.name || ''),
-    status: item.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     createdAt: item.createdAt || item.created_at || new Date().toISOString(),
     updatedAt: item.updatedAt || item.updated_at || new Date().toISOString(),
   };
@@ -57,14 +56,12 @@ export function normalizeCategory(item: any): Category {
  * Normalizes Food objects from Spring Boot entities or API response
  */
 export function normalizeFood(item: any): Food {
-  let status: 'AVAILABLE' | 'OUT_OF_STOCK' | 'INACTIVE' = 'AVAILABLE';
+  let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
   const rawStatus = String(item.status || '').toUpperCase();
-  if (rawStatus === 'OUT_OF_STOCK' || rawStatus === 'BLOCKED' || rawStatus === 'UNAVAILABLE') {
-    status = 'OUT_OF_STOCK';
-  } else if (rawStatus === 'INACTIVE' || rawStatus === 'DELETED') {
+  if (rawStatus === 'INACTIVE' || rawStatus === 'DELETED' || rawStatus === 'OUT_OF_STOCK' || rawStatus === 'UNAVAILABLE') {
     status = 'INACTIVE';
-  } else if (rawStatus === 'AVAILABLE' || rawStatus === 'ACTIVE') {
-    status = 'AVAILABLE';
+  } else if (rawStatus === 'ACTIVE' || rawStatus === 'AVAILABLE') {
+    status = 'ACTIVE';
   }
 
   return {
@@ -86,7 +83,6 @@ export function normalizeCombo(item: any): Combo {
   return {
     id: Number(item.id || item.comboId || 0),
     name: String(item.name || 'Combo'),
-    status: item.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     createdAt: item.createdAt || item.created_at || new Date().toISOString(),
     updatedAt: item.updatedAt || item.updated_at || new Date().toISOString(),
   };

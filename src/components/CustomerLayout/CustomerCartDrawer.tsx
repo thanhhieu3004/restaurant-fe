@@ -11,7 +11,6 @@ import {
   MapPin,
   Clock,
   CheckCircle2,
-  Gift,
   ArrowRight,
   AlertTriangle,
 } from 'lucide-react';
@@ -50,7 +49,7 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
   selectedTable,
   onSubmitOrder,
 }) => {
-  const { customers, getLoyaltyPoints } = useCustomer();
+  const { customers } = useCustomer();
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -73,14 +72,6 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
     (sum, item) => sum + item.food.price * item.quantity,
     0
   );
-
-  const matchedCustomer = customerPhone.trim().length >= 9
-    ? customers.find((c) => c.phone === customerPhone.trim())
-    : null;
-
-  const currentPoints = matchedCustomer ? getLoyaltyPoints(matchedCustomer.id) : 0;
-  const totalItemQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
-  const estimatedPointsEarned = totalItemQuantity; // 1 món = +1 điểm
 
   const formatVND = (price: number) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -335,11 +326,8 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
 
                 {/* Customer Info Form */}
                 <div className="space-y-3 pt-2 border-t border-slate-100">
-                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center justify-between">
-                    <span>Thông tin khách hàng & Tích điểm</span>
-                    <span className="text-[10px] text-blue-600 font-semibold flex items-center gap-1">
-                      <Gift className="w-3 h-3" /> Tích +{estimatedPointsEarned} điểm (1 món = +1 điểm)
-                    </span>
+                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Thông tin khách hàng
                   </h4>
 
                   <div className="space-y-2.5">
@@ -370,17 +358,6 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                         className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-slate-900 font-medium"
                       />
                     </div>
-
-                    {matchedCustomer && (
-                      <div className="bg-emerald-50 border border-emerald-200/80 p-2.5 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
-                        <span className="font-semibold">
-                          Thành viên: <strong className="font-bold">{matchedCustomer.fullName}</strong>
-                        </span>
-                        <span className="font-extrabold text-emerald-700 bg-white px-2 py-0.5 rounded-md shadow-2xs">
-                          {currentPoints} điểm hiện có
-                        </span>
-                      </div>
-                    )}
                   </div>
                 </div>
               </div>

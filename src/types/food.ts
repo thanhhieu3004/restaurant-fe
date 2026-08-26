@@ -1,13 +1,8 @@
-export type CategoryStatus = 'ACTIVE' | 'INACTIVE';
-
 export type FoodStatus = 'ACTIVE' | 'INACTIVE';
-
-export type ComboStatus = 'ACTIVE' | 'INACTIVE';
 
 export interface Category {
   id: number;
   name: string;
-  status: CategoryStatus;
   createdAt: string;
   updatedAt: string;
 }

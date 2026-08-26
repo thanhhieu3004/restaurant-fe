@@ -4,7 +4,6 @@ import {
   Search,
   ChevronRight,
   RefreshCw,
-  Edit,
   Trash2,
   Sparkles,
   TrendingUp,
@@ -17,6 +16,7 @@ import {
   AlertCircle,
   Receipt,
   Phone,
+  Plus,
 } from 'lucide-react';
 import { useCustomer } from '../../context/CustomerContext';
 import { useOrder } from '../../context/OrderContext';
@@ -51,7 +51,6 @@ export const CustomerList: React.FC = () => {
 
   // Modals State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
 
   const [selectedDetailCustomer, setSelectedDetailCustomer] = useState<Customer | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -135,12 +134,6 @@ export const CustomerList: React.FC = () => {
     e?.stopPropagation();
     setSelectedDetailCustomer(customer);
     setIsDetailModalOpen(true);
-  };
-
-  const handleOpenEdit = (customer: Customer, e?: React.MouseEvent) => {
-    e?.stopPropagation();
-    setEditingCustomer(customer);
-    setIsCreateModalOpen(true);
   };
 
   const handleDelete = async (customer: Customer, e: React.MouseEvent) => {
@@ -471,36 +464,37 @@ export const CustomerList: React.FC = () => {
                       {/* Action buttons */}
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Block / Unblock Toggle */}
-                          <button
-                            type="button"
-                            disabled={isActionLoading}
-                            onClick={(e) => handleToggleBlock(customer, e)}
-                            title={isBlocked ? 'Mở khóa khách hàng (Unblock)' : 'Khóa khách hàng (Block)'}
-                            className={`p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
-                              isBlocked
-                                ? 'bg-rose-100 text-rose-700 hover:bg-emerald-100 hover:text-emerald-700'
-                                : 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
-                            }`}
-                          >
-                            {isActionLoading ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : isBlocked ? (
-                              <Unlock className="w-4 h-4 text-emerald-600" />
-                            ) : (
-                              <Lock className="w-4 h-4" />
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={isActionLoading}
-                            onClick={(e) => handleOpenEdit(customer, e)}
-                            title="Sửa thông tin (PUT /customer/api/customer/{id})"
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </button>
+                          {/* Block / Unblock Button */}
+                          {isBlocked ? (
+                            <button
+                              type="button"
+                              disabled={isActionLoading}
+                              onClick={(e) => handleToggleBlock(customer, e)}
+                              title="Mở khóa khách hàng (@PostMapping('/unblock/{id}'))"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1"
+                            >
+                              {isActionLoading ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Unlock className="w-3.5 h-3.5 text-emerald-700" />
+                              )}
+                              <span>Mở khóa</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isActionLoading}
+                              onClick={(e) => handleToggleBlock(customer, e)}
+                              title="Khóa khách hàng (@PostMapping('/block/{id}'))"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {isActionLoading ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Lock className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -539,9 +533,7 @@ export const CustomerList: React.FC = () => {
         isOpen={isCreateModalOpen}
         onClose={() => {
           setIsCreateModalOpen(false);
-          setEditingCustomer(null);
         }}
-        customerToEdit={editingCustomer}
       />
 
       <CustomerDetailModal
@@ -550,11 +542,6 @@ export const CustomerList: React.FC = () => {
         onClose={() => {
           setIsDetailModalOpen(false);
           setSelectedDetailCustomer(null);
-        }}
-        onEdit={(customer) => {
-          setIsDetailModalOpen(false);
-          setEditingCustomer(customer);
-          setIsCreateModalOpen(true);
         }}
       />
     </div>

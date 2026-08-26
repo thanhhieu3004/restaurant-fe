@@ -54,7 +54,7 @@ export const CreateFoodOrderModal: React.FC<CreateFoodOrderModalProps> = ({
     if (firstTable) setTableId(firstTable.id);
   };
 
-  const availableFoods = foods.filter((f) => f.status === 'AVAILABLE');
+  const availableFoods = foods.filter((f) => f.status === 'ACTIVE');
   const filteredFoods = availableFoods.filter((f) =>
     f.name.toLowerCase().includes(searchTerm.toLowerCase())
   );

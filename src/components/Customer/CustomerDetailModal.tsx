@@ -3,7 +3,6 @@ import {
   X,
   User,
   Phone,
-  Edit,
   Trash2,
   Lock,
   Unlock,
@@ -23,14 +22,12 @@ interface CustomerDetailModalProps {
   customer: Customer | null;
   isOpen: boolean;
   onClose: () => void;
-  onEdit: (customer: Customer) => void;
 }
 
 export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
   customer,
   isOpen,
   onClose,
-  onEdit,
 }) => {
   const { deleteCustomer, blockCustomer, unblockCustomer } = useCustomer();
 
@@ -162,34 +159,36 @@ export const CustomerDetailModal: React.FC<CustomerDetailModalProps> = ({
 
             <div className="flex items-center gap-2">
               {/* Block / Unblock Button */}
-              <button
-                type="button"
-                disabled={isActionLoading}
-                onClick={handleToggleBlock}
-                title={isBlocked ? 'Mở khóa khách hàng (Unblock)' : 'Khóa khách hàng (Block)'}
-                className={`p-2 rounded-xl text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-50 ${
-                  isBlocked ? 'bg-rose-900 hover:bg-emerald-600' : 'bg-slate-800 hover:bg-rose-600'
-                }`}
-              >
-                {isActionLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : isBlocked ? (
-                  <Unlock className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <Lock className="w-4 h-4 text-rose-400" />
-                )}
-              </button>
-
-              {/* Edit Button */}
-              <button
-                type="button"
-                disabled={isActionLoading}
-                onClick={() => onEdit(customer)}
-                title="Sửa thông tin khách hàng"
-                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Edit className="w-4 h-4" />
-              </button>
+              {isBlocked ? (
+                <button
+                  type="button"
+                  disabled={isActionLoading}
+                  onClick={handleToggleBlock}
+                  title="Mở khóa khách hàng (@PostMapping('/unblock/{id}'))"
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isActionLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Unlock className="w-3.5 h-3.5" />
+                  )}
+                  <span>Mở khóa khách hàng</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isActionLoading}
+                  onClick={handleToggleBlock}
+                  title="Khóa khách hàng (@PostMapping('/block/{id}'))"
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isActionLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Lock className="w-4 h-4" />
+                  )}
+                </button>
+              )}
 
               {/* Delete Button */}
               <button

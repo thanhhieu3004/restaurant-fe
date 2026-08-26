@@ -170,24 +170,16 @@ export async function deleteCustomerApi(
 
 /**
  * 6. Khóa khách hàng (Block)
- * POST /customer/api/customer/block hoặc /customer/api/customer/block/{id}
+ * POST /customer/api/customer/block/{id}
  * Spring Boot: CustomerController.block(@PathVariable Long id) -> ResponseEntity<ApiResponse<CustomerEntity>>
  */
 export async function blockCustomerApi(
   id: number
 ): Promise<ApiResponse<CustomerEntity>> {
-  // Thử gửi dạng path /block/${id} hoặc /block?id=${id}
-  let response = await fetchWithAuth(`/customer/api/customer/block/${id}`, {
+  const response = await fetchWithAuth(`/customer/api/customer/block/${id}`, {
     method: 'POST',
     headers: getAuthHeaders(false),
   });
-
-  if (response.status === 404 || response.status === 405) {
-    response = await fetchWithAuth(`/customer/api/customer/block?id=${id}`, {
-      method: 'POST',
-      headers: getAuthHeaders(false),
-    });
-  }
 
   return handleApiResponse<CustomerEntity>(
     response,
@@ -197,23 +189,16 @@ export async function blockCustomerApi(
 
 /**
  * 7. Mở khóa khách hàng (Unblock)
- * POST /customer/api/customer/unblock hoặc /customer/api/customer/unblock/{id}
+ * POST /customer/api/customer/unblock/{id}
  * Spring Boot: CustomerController.unblock(@PathVariable Long id) -> ResponseEntity<ApiResponse<CustomerEntity>>
  */
 export async function unblockCustomerApi(
   id: number
 ): Promise<ApiResponse<CustomerEntity>> {
-  let response = await fetchWithAuth(`/customer/api/customer/unblock/${id}`, {
+  const response = await fetchWithAuth(`/customer/api/customer/unblock/${id}`, {
     method: 'POST',
     headers: getAuthHeaders(false),
   });
-
-  if (response.status === 404 || response.status === 405) {
-    response = await fetchWithAuth(`/customer/api/customer/unblock?id=${id}`, {
-      method: 'POST',
-      headers: getAuthHeaders(false),
-    });
-  }
 
   return handleApiResponse<CustomerEntity>(
     response,

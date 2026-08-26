@@ -60,7 +60,7 @@ async function startServer() {
     });
   });
 
-  const API_GATEWAY_URL = process.env.API_GATEWAY_URL || "http://localhost:8087";
+  const API_GATEWAY_URL = process.env.API_GATEWAY_URL || "http://35.197.151.133:8087";
 
   // Real Login API Handler forwarding to API Gateway
   const handleAuthLoginApi = async (req: express.Request, res: express.Response) => {

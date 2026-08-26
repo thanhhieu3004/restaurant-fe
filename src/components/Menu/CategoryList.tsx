@@ -586,19 +586,6 @@ export const CategoryList: React.FC = () => {
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-500 font-medium">Trạng thái (status)</span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                        detailCategory.status === 'ACTIVE'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-slate-100 text-slate-600 border border-slate-200'
-                      }`}
-                    >
-                      {detailCategory.status || 'ACTIVE'}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-500 font-medium flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5 text-slate-400" />
                       Ngày tạo (createdAt)

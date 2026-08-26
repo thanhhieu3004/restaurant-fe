@@ -115,7 +115,7 @@ public class CustomerController {
         }
     }
 
-    @PostMapping("/block")
+    @PostMapping("/block/{id}")
     public ResponseEntity<ApiResponse<CustomerEntity>> block(@PathVariable Long id){
         try {
             return ResponseEntity.ok(ApiResponse.<CustomerEntity>builder()
@@ -133,7 +133,7 @@ public class CustomerController {
         }
     }
 
-    @PostMapping("/unblock")
+    @PostMapping("/unblock/{id}")
     public ResponseEntity<ApiResponse<CustomerEntity>> unblock(@PathVariable Long id){
         try {
             return ResponseEntity.ok(ApiResponse.<CustomerEntity>builder()
@@ -151,23 +151,6 @@ public class CustomerController {
         }
     }
 
-    @PutMapping("/{id}")
-    public ResponseEntity<ApiResponse<CustomerEntity>> update(@PathVariable Long id, @RequestBody CustomerUpdateRequest request){
-        try {
-            return ResponseEntity.ok(ApiResponse.<CustomerEntity>builder()
-                                            .body(customerService.update(id, request))
-                                            .message("Cập nhật khách hàng thành công")
-                                            .build()    
-            );
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                                .body(ApiResponse.<CustomerEntity>builder()
-                                                                .message(e.getMessage())
-                                                                .body(null)
-                                                                .build()
-                                );
-        }
-    }
 }
 
 

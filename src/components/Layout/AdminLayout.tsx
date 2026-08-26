@@ -52,7 +52,6 @@ export const AdminRouteLayout: React.FC = () => {
         <Header
           activeTab={activeTab}
           onOpenMobileMenu={() => setIsMobileOpen(true)}
-          onSwitchToCustomer={() => navigate('/customer')}
           onOpenInspector={() => setIsInspectorOpen(true)}
         />
 

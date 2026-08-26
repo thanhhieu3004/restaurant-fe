@@ -4,7 +4,6 @@ import {
   Bell,
   Wifi,
   Clock,
-  Sparkles,
   ChevronRight,
   Store,
   ShieldCheck,
@@ -20,7 +19,6 @@ import { useAuth } from '../../context/AuthContext';
 interface HeaderProps {
   activeTab: NavigationTab;
   onOpenMobileMenu: () => void;
-  onSwitchToCustomer?: () => void;
   onOpenInspector?: () => void;
 }
 
@@ -46,7 +44,6 @@ const tabTitles: Record<NavigationTab, { title: string; category: string }> = {
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onOpenMobileMenu,
-  onSwitchToCustomer,
   onOpenInspector,
 }) => {
   const { user, logout } = useAuth();
@@ -139,19 +136,6 @@ export const Header: React.FC<HeaderProps> = ({
           <Bell className="w-5 h-5" />
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
         </button>
-
-        {/* Quick Action Primary Button */}
-        {onSwitchToCustomer && (
-          <button
-            type="button"
-            onClick={onSwitchToCustomer}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5C534E] hover:bg-[#4A433F] text-white font-bold text-xs transition-all shadow-xs active:scale-95 cursor-pointer"
-            title="Mở giao diện Khách hàng gọi món QR"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#DCCFC6]" />
-            <span>Giao Diện Khách (QR)</span>
-          </button>
-        )}
 
         {/* User Pill Header */}
         <div className="pl-2 border-l border-[#E2D9D3] flex items-center gap-2">

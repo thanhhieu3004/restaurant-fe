@@ -243,7 +243,6 @@ export const ReservationList: React.FC = () => {
   // Metrics calculations
   const confirmedCount = reservations.filter((r) => r.status === 'CONFIRMED').length;
   const checkedInCount = reservations.filter((r) => r.status === 'CHECKED_IN').length;
-  const cancelledCount = reservations.filter((r) => r.status === 'CANCELLED').length;
 
   const handleOpenDetail = (reservation: Reservation) => {
     setSelectedReservation(reservation);
@@ -366,7 +365,7 @@ export const ReservationList: React.FC = () => {
       )}
 
       {/* Overview Metric Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Total Metric */}
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all">
           <div className="flex items-center justify-between">
@@ -429,23 +428,6 @@ export const ReservationList: React.FC = () => {
               </button>
             )}
           </div>
-        </div>
-
-        {/* Cancelled Metric */}
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50/30 to-white shadow-2xs hover:border-rose-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-800 uppercase tracking-wider">
-              Đã Hủy Đặt
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-bold">
-              <XCircle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-rose-900 tracking-tight">{cancelledCount}</span>
-            <span className="text-xs font-medium text-rose-700">CANCELLED</span>
-          </div>
-          <p className="text-[11px] text-rose-700/80 mt-1">Lịch bị hủy hoặc vắng mặt</p>
         </div>
       </div>
 
@@ -551,7 +533,6 @@ export const ReservationList: React.FC = () => {
               { id: 'ALL', label: 'Tất cả' },
               { id: 'CONFIRMED', label: 'Chờ check-in' },
               { id: 'CHECKED_IN', label: 'Đã check-in' },
-              { id: 'CANCELLED', label: 'Đã hủy' },
             ].map((st) => (
               <button
                 key={st.id}
