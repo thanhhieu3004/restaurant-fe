@@ -1,11 +1,41 @@
 {
   "version": 2,
   "rewrites": [
-    { "source": "/api/:match*", "destination": "/api/server.ts" },
-    { "source": "/identity/api/:match*", "destination": "/api/server.ts" },
-    { "source": "/menu/api/:match*", "destination": "/api/server.ts" },
-    { "source": "/restaurant/api/:match*", "destination": "/api/server.ts" },
-    { "source": "/order/api/:match*", "destination": "/api/server.ts" },
-    { "source": "/:match*", "destination": "/index.html" }
+    {
+      "source": "/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/identity/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/menu/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/restaurant/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/order/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/kitchen/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/customer/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/reservation/api/:match*",
+      "destination": "/api/server.ts"
+    },
+    {
+      "source": "/payment/api/:match*",
+      "destination": "/api/server.ts"
+    }
   ]
 }

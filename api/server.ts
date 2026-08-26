@@ -37,7 +37,7 @@ app.post("/api/upload", upload.single("file"), (req: express.Request, res: expre
   });
 });
 
-const API_GATEWAY_URL = process.env.API_GATEWAY_URL || "http://35.197.151.133:8087";
+const API_GATEWAY_URL = process.env.API_GATEWAY_URL || "http://35.197.151.133:8087/";
 
 // --- HELPER PROXY CORE ---
 const forwardToGateway = async (
@@ -48,6 +48,7 @@ const forwardToGateway = async (
   try {
     const queryString = req.url.includes("?") ? req.url.substring(req.url.indexOf("?")) : "";
     const targetUrl = `${API_GATEWAY_URL}${targetPath}${queryString}`;
+    console.log(targetUrl);
 
     const headers: Record<string, string> = { "Accept": "application/json" };
     if (req.headers.authorization) headers["Authorization"] = req.headers.authorization;
