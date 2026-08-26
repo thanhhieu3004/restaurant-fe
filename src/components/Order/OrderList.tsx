@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ShoppingBag,
   Plus,
@@ -7,6 +7,7 @@ import {
   Clock,
   XCircle,
   Trash2,
+  Ban,
   Store,
   User,
   Phone,
@@ -23,6 +24,13 @@ import {
   Check,
   AlertCircle,
   Table as TableIcon,
+  Filter,
+  ArrowDownUp,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
 } from 'lucide-react';
 import { useOrder } from '../../context/OrderContext';
 import { useRestaurant } from '../../context/RestaurantContext';
@@ -39,6 +47,7 @@ export const OrderList: React.FC = () => {
     refreshOrders,
     confirmOrder,
     completeOrder,
+    cancelOrder,
     deleteOrder,
     getOrdersByCustomerPhone,
     getOrdersByTableApiCall,
@@ -70,6 +79,16 @@ export const OrderList: React.FC = () => {
   const [isTableOrdersLoading, setIsTableOrdersLoading] = useState<boolean>(false);
   const [tableOrdersError, setTableOrdersError] = useState<string | null>(null);
 
+  // Filter state for table-specific orders: WAIT_CONFIRM, COOKING, COOKED, PENDING, COMPLETED, CANCELED, or ALL
+  const [tableOrderStatusFilter, setTableOrderStatusFilter] = useState<
+    'ALL' | 'WAIT_CONFIRM' | 'COOKING' | 'COOKED' | 'PENDING' | 'COMPLETED' | 'CANCELED'
+  >('ALL');
+
+  // Pagination State for Table Food Orders ("Các đơn món tại bàn")
+  const [tableCurrentPage, setTableCurrentPage] = useState<number>(1);
+  const [tablePageSize, setTablePageSize] = useState<number>(6);
+  const [tableJumpPageInput, setTableJumpPageInput] = useState<string>('');
+
   // View tabs: "TABLE_FLOW" (Nhà hàng -> Tầng -> Chọn bàn -> Đơn món & Thanh toán) or "ALL_ORDERS" (Tra cứu toàn bộ)
   const [activeTab, setActiveTab] = useState<'TABLE_FLOW' | 'ALL_ORDERS'>('TABLE_FLOW');
 
@@ -79,12 +98,18 @@ export const OrderList: React.FC = () => {
   const [phoneSearchOrders, setPhoneSearchOrders] = useState<any[] | null>(null);
   const [isSearchingPhone, setIsSearchingPhone] = useState<boolean>(false);
 
+  // Pagination State for ALL_ORDERS tab
+  const [allOrdersCurrentPage, setAllOrdersCurrentPage] = useState<number>(1);
+  const [allOrdersPageSize, setAllOrdersPageSize] = useState<number>(6);
+  const [allOrdersJumpPageInput, setAllOrdersJumpPageInput] = useState<string>('');
+
   // Modals & Action Notifications
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
   const [detailOrderId, setDetailOrderId] = useState<number | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [confirmingOrderId, setConfirmingOrderId] = useState<number | null>(null);
+  const [cancelingOrderId, setCancelingOrderId] = useState<number | null>(null);
   const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
 
   // Active restaurant object
@@ -196,14 +221,23 @@ export const OrderList: React.FC = () => {
     [currentFloor, currentRestaurant, getOrdersByTableApiCall, mapDtoToOrderWithDetails, orders]
   );
 
-  // When selectedTableId changes, trigger fetch
+  // When selectedTableId changes, trigger fetch & reset status filter to ALL & reset page
   useEffect(() => {
     if (selectedTableId) {
+      setTableOrderStatusFilter('ALL');
+      setTableCurrentPage(1);
+      setTableJumpPageInput('');
       fetchOrdersForSelectedTable(selectedTableId);
     } else {
       setTableOrders([]);
     }
   }, [selectedTableId, fetchOrdersForSelectedTable]);
+
+  // Reset table current page when filter or floor/restaurant changes
+  useEffect(() => {
+    setTableCurrentPage(1);
+    setTableJumpPageInput('');
+  }, [tableOrderStatusFilter, selectedFloorId, selectedRestaurantId]);
 
   // When global orders refresh and we have a selected table, update table orders
   useEffect(() => {
@@ -215,24 +249,124 @@ export const OrderList: React.FC = () => {
     }
   }, [orders, selectedTableId, tableOrders.length]);
 
-  // ==========================================
-  // PAYMENT READINESS CHECK (KIỂM TRA FRONTEND)
-  // ==========================================
-  // Check if any order in this table has status WAIT_CONFIRM or COOKING
-  // or any dish inside has status WAIT_CONFIRM or COOKING
-  const hasWaitConfirmOrders = tableOrders.some(
-    (o) => o.status === 'WAIT_CONFIRM' || (o.details || []).some((d) => d.status === 'WAIT_CONFIRM')
-  );
-  const hasCookingOrders = tableOrders.some(
-    (o) =>
-      o.status === 'COOKING' ||
-      o.status === 'WAITING' ||
-      (o.details || []).some((d) => d.status === 'COOKING' || d.status === 'WAIT_CONFIRM')
-  );
+  // ========================================================
+  // COUNTS & SORTING (SẮP XẾP MỚI NHẤT TRƯỚC TIÊN + LỌC TRẠNG THÁI)
+  // ========================================================
+  // Counts of orders by status in the selected table
+  const tableStatusCounts = useMemo(() => {
+    const counts = {
+      ALL: tableOrders.length,
+      WAIT_CONFIRM: 0,
+      COOKING: 0,
+      COOKED: 0,
+      PENDING: 0,
+      COMPLETED: 0,
+      CANCELED: 0,
+    };
+    tableOrders.forEach((o) => {
+      if (o.status === 'WAIT_CONFIRM') counts.WAIT_CONFIRM++;
+      else if (o.status === 'COOKING' || o.status === 'WAITING') counts.COOKING++;
+      else if (o.status === 'COOKED') counts.COOKED++;
+      else if (o.status === 'PENDING') counts.PENDING++;
+      else if (o.status === 'COMPLETED') counts.COMPLETED++;
+      else if (o.status === 'CANCELED') counts.CANCELED++;
+    });
+    return counts;
+  }, [tableOrders]);
 
-  // Can NOT pay if there are WAIT_CONFIRM or COOKING orders, or if there are 0 orders
-  const hasBlockingOrders = hasWaitConfirmOrders || hasCookingOrders;
-  const isPaymentReady = tableOrders.length > 0 && !hasBlockingOrders;
+  // Sort table orders by creation time newest first (đơn mới nhất trước tiên)
+  const sortedTableOrders = useMemo(() => {
+    return [...tableOrders].sort((a, b) => {
+      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (timeB !== timeA) {
+        return timeB - timeA; // Descending: newest first
+      }
+      return (b.id || 0) - (a.id || 0); // Fallback by ID descending
+    });
+  }, [tableOrders]);
+
+  // Filtered table orders based on tableOrderStatusFilter
+  const displayedTableOrders = useMemo(() => {
+    return sortedTableOrders.filter((order) => {
+      if (tableOrderStatusFilter === 'ALL') return true;
+      if (tableOrderStatusFilter === 'COOKING') {
+        return order.status === 'COOKING' || order.status === 'WAITING';
+      }
+      return order.status === tableOrderStatusFilter;
+    });
+  }, [sortedTableOrders, tableOrderStatusFilter]);
+
+  // Table Food Orders Pagination calculations
+  const totalTableItems = displayedTableOrders.length;
+  const tableTotalPages = Math.max(1, Math.ceil(totalTableItems / tablePageSize));
+  const safeTableCurrentPage = Math.min(Math.max(1, tableCurrentPage), tableTotalPages);
+  const tableStartIndex = (safeTableCurrentPage - 1) * tablePageSize;
+  const tableEndIndex = Math.min(tableStartIndex + tablePageSize, totalTableItems);
+  const paginatedTableOrders = useMemo(() => {
+    return displayedTableOrders.slice(tableStartIndex, tableEndIndex);
+  }, [displayedTableOrders, tableStartIndex, tableEndIndex]);
+
+  const getTablePageNumbers = useCallback(() => {
+    const pages: (number | string)[] = [];
+    if (tableTotalPages <= 7) {
+      for (let i = 1; i <= tableTotalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (safeTableCurrentPage > 3) pages.push('...');
+      const start = Math.max(2, safeTableCurrentPage - 1);
+      const end = Math.min(tableTotalPages - 1, safeTableCurrentPage + 1);
+      for (let i = start; i <= end; i++) {
+        if (!pages.includes(i)) pages.push(i);
+      }
+      if (safeTableCurrentPage < tableTotalPages - 2) pages.push('...');
+      if (!pages.includes(tableTotalPages)) pages.push(tableTotalPages);
+    }
+    return pages;
+  }, [tableTotalPages, safeTableCurrentPage]);
+
+  // ==========================================
+  // PAYMENT READINESS CHECK (CHỈ THANH TOÁN COOKED & COOKING)
+  // ==========================================
+  // Lọc các chi tiết đơn món tại bàn có trạng thái COOKED (Đã nấu xong)
+  const cookedDetailsList = useMemo(() => {
+    const list: { foodName: string; quantity: number; currentPrice: number; total: number; orderId: number }[] = [];
+    tableOrders.forEach((order) => {
+      if (order.status === 'CANCELED' || order.status === 'COMPLETED') return;
+      (order.details || []).forEach((d) => {
+        const isCooked = d.status === 'COOKED' || (!d.status && order.status === 'COOKED');
+        if (isCooked) {
+          list.push({
+            foodName: d.foodName,
+            quantity: d.quantity,
+            currentPrice: d.currentPrice,
+            total: d.currentPrice * d.quantity,
+            orderId: order.id,
+          });
+        }
+      });
+    });
+    return list;
+  }, [tableOrders]);
+
+  // Các đơn món tại bàn có ít nhất 1 chi tiết món COOKED
+  const payableTableOrders = useMemo(() => {
+    const cookedOrderIds = new Set(cookedDetailsList.map((item) => item.orderId));
+    return tableOrders.filter((o) => cookedOrderIds.has(o.id));
+  }, [tableOrders, cookedDetailsList]);
+
+  // Tổng tiền các chi tiết món COOKED (đã lọc ra, loại bỏ món SOLD_OUT hoặc chưa COOKED)
+  const payableTableAmount = useMemo(() => {
+    return cookedDetailsList.reduce((sum, item) => sum + item.total, 0);
+  }, [cookedDetailsList]);
+
+  // Số lượng đơn đang chờ xác nhận (WAIT_CONFIRM)
+  const unconfirmedOrdersCount = useMemo(() => {
+    return tableOrders.filter((o) => o.status === 'WAIT_CONFIRM').length;
+  }, [tableOrders]);
+
+  // Sẵn sàng thanh toán khi bàn có ít nhất 1 chi tiết món COOKED
+  const isPaymentReady = cookedDetailsList.length > 0;
 
   // Actions for Order
   const handleConfirmAction = async (id: number) => {
@@ -265,10 +399,38 @@ export const OrderList: React.FC = () => {
     }
   };
 
+  // Cancel Order action: Calls DELETE /order/api/order/{id} - @DeleteMapping("/{id}") in order-api.md
+  const handleCancelAction = async (id: number) => {
+    if (
+      !confirm(
+        `Bạn có chắc chắn muốn hủy đơn hàng #ORD-${id}?`
+      )
+    )
+      return;
+    setActionFeedback(null);
+    setCancelingOrderId(id);
+    try {
+      const res = await deleteOrder(id);
+      if (res.success) {
+        setActionFeedback({
+          type: 'success',
+          msg: res.message || `Đã hủy đơn hàng #ORD-${id} thành công.`,
+        });
+        // Remove locally from table orders list
+        setTableOrders((prev) => prev.filter((o) => o.id !== id));
+        if (selectedTableId) fetchOrdersForSelectedTable(selectedTableId);
+      } else {
+        setActionFeedback({ type: 'error', msg: res.message || `Hủy đơn hàng #${id} thất bại!` });
+      }
+    } finally {
+      setCancelingOrderId(null);
+    }
+  };
+
   const handleDeleteAction = async (id: number) => {
     if (
       !confirm(
-        `Bạn có chắc chắn muốn xóa/hủy đơn hàng #${id}? (Thao tác này sẽ hủy đơn món khỏi hệ thống và cho phép giải phóng bàn để thanh toán)`
+        `Bạn có chắc chắn muốn xóa vĩnh viễn đơn hàng #${id}? (Thao tác này sẽ xóa hoàn toàn đơn khỏi cơ sở dữ liệu và không thể hoàn tác)`
       )
     )
       return;
@@ -279,13 +441,13 @@ export const OrderList: React.FC = () => {
       if (res.success) {
         setActionFeedback({
           type: 'success',
-          msg: res.message || `Đã hủy/xóa đơn hàng #${id} thành công!`,
+          msg: res.message || `Đã xóa đơn hàng #${id} khỏi cơ sở dữ liệu!`,
         });
         // Remove locally from table orders
         setTableOrders((prev) => prev.filter((o) => o.id !== id));
         if (selectedTableId) fetchOrdersForSelectedTable(selectedTableId);
       } else {
-        setActionFeedback({ type: 'error', msg: res.message || `Hủy đơn hàng #${id} thất bại!` });
+        setActionFeedback({ type: 'error', msg: res.message || `Xóa đơn hàng #${id} thất bại!` });
       }
     } finally {
       setDeletingOrderId(null);
@@ -473,6 +635,52 @@ export const OrderList: React.FC = () => {
     }
     return true;
   });
+
+  // Sort ALL_ORDERS by newest created first
+  const sortedAllOrders = useMemo(() => {
+    return [...filteredOrders].sort((a, b) => {
+      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (timeB !== timeA) {
+        return timeB - timeA;
+      }
+      return (b.id || 0) - (a.id || 0);
+    });
+  }, [filteredOrders]);
+
+  // Reset all orders pagination on filter changes
+  useEffect(() => {
+    setAllOrdersCurrentPage(1);
+    setAllOrdersJumpPageInput('');
+  }, [selectedStatusFilter, searchQuery, phoneSearchOrders, selectedRestaurantId]);
+
+  // ALL_ORDERS Pagination calculations
+  const totalAllItems = sortedAllOrders.length;
+  const allOrdersTotalPages = Math.max(1, Math.ceil(totalAllItems / allOrdersPageSize));
+  const safeAllOrdersCurrentPage = Math.min(Math.max(1, allOrdersCurrentPage), allOrdersTotalPages);
+  const allOrdersStartIndex = (safeAllOrdersCurrentPage - 1) * allOrdersPageSize;
+  const allOrdersEndIndex = Math.min(allOrdersStartIndex + allOrdersPageSize, totalAllItems);
+  const paginatedAllOrders = useMemo(() => {
+    return sortedAllOrders.slice(allOrdersStartIndex, allOrdersEndIndex);
+  }, [sortedAllOrders, allOrdersStartIndex, allOrdersEndIndex]);
+
+  const getAllOrdersPageNumbers = useCallback(() => {
+    const pages: (number | string)[] = [];
+    if (allOrdersTotalPages <= 7) {
+      for (let i = 1; i <= allOrdersTotalPages; i++) pages.push(i);
+    } else {
+      pages.push(1);
+      if (safeAllOrdersCurrentPage > 3) pages.push('...');
+      const start = Math.max(2, safeAllOrdersCurrentPage - 1);
+      const end = Math.min(allOrdersTotalPages - 1, safeAllOrdersCurrentPage + 1);
+      for (let i = start; i <= end; i++) {
+        if (!pages.includes(i)) pages.push(i);
+      }
+      if (safeAllOrdersCurrentPage < allOrdersTotalPages - 2) pages.push('...');
+      if (!pages.includes(allOrdersTotalPages)) pages.push(allOrdersTotalPages);
+    }
+    return pages;
+  }, [allOrdersTotalPages, safeAllOrdersCurrentPage]);
 
   const totalTableAmount = tableOrders.reduce((sum, o) => sum + (o.totalPrice || 0), 0);
 
@@ -791,18 +999,17 @@ export const OrderList: React.FC = () => {
                   </button>
 
                   {/* ======================================================== */}
-                  {/* NÚT THANH TOÁN (KIỂM TRA FRONTEND WAIT_CONFIRM & COOKING) */}
+                  {/* NÚT THANH TOÁN (CHỈ THANH TOÁN COOKED & COOKING)       */}
                   {/* ======================================================== */}
                   <button
+                    id="table-flow-pay-btn"
                     type="button"
                     disabled={!isPaymentReady}
                     onClick={() => setIsPaymentModalOpen(true)}
                     title={
-                      tableOrders.length === 0
-                        ? 'Bàn chưa có đơn món nào để thanh toán'
-                        : hasBlockingOrders
-                        ? 'Chưa thể thanh toán: Có đơn đang Chờ xác nhận hoặc Đang nấu. Vui lòng hoàn tất hoặc hủy các đơn chưa phục vụ.'
-                        : 'Bàn sẵn sàng thanh toán'
+                      !isPaymentReady
+                        ? 'Bàn chưa có chi tiết đơn món nào ở trạng thái COOKED (Đã nấu xong) để thanh toán'
+                        : `Thanh toán các chi tiết món COOKED (${cookedDetailsList.length} món)`
                     }
                     className={`px-5 py-2.5 rounded-xl font-black text-xs flex items-center gap-2 transition-all shadow-md cursor-pointer ${
                       isPaymentReady
@@ -813,25 +1020,37 @@ export const OrderList: React.FC = () => {
                     <CreditCard className="w-4 h-4" />
                     <span>
                       {isPaymentReady
-                        ? `Thanh toán (${totalTableAmount.toLocaleString('vi-VN')} đ)`
-                        : hasBlockingOrders
-                        ? 'Chưa thể thanh toán'
+                        ? `Thanh toán (${payableTableAmount.toLocaleString('vi-VN')} đ)`
                         : 'Thanh toán (0 đ)'}
                     </span>
                   </button>
                 </div>
               </div>
 
-              {/* Payment Blocking Alert Banner */}
-              {hasBlockingOrders && (
+              {/* Informational Banner about Unconfirmed Orders or Payment Scope */}
+              {isPaymentReady && (
                 <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 text-xs text-amber-950">
                   <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <p className="font-bold text-amber-900">
-                      ⚠️ Bàn này đang có đơn/món ở trạng thái &quot;Chờ xác nhận&quot; (WAIT_CONFIRM) hoặc &quot;Đang nấu&quot; (COOKING). Chưa thể tiến hành thanh toán!
+                      💡 Thanh toán hiển thị cho {cookedDetailsList.length} món đã nấu xong (COOKED).
                     </p>
                     <p className="text-slate-700 text-[11px]">
-                      💡 Nhân viên có thể thực hiện thao tác <strong className="text-rose-700">Hủy đơn (Xóa đơn)</strong> đối với các đơn món chưa chế biến khỏi hệ thống, hoặc bấm <strong className="text-amber-800">Xác nhận / Hoàn thành</strong> để tiếp tục thanh toán.
+                      Hệ thống thanh toán sẽ <strong>chỉ tính tiền cho các chi tiết món có trạng thái COOKED (Đã nấu)</strong> với tổng {payableTableAmount.toLocaleString('vi-VN')} đ. Các món bị <strong>HẾT MÓN (SOLD_OUT)</strong> hoặc chưa nấu xong sẽ không được tính vào hóa đơn này.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {tableOrders.length > 0 && !isPaymentReady && (
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 text-xs text-amber-950">
+                  <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-bold text-amber-900">
+                      ⚠️ Bàn chưa có chi tiết đơn món nào ở trạng thái COOKED để thanh toán!
+                    </p>
+                    <p className="text-slate-700 text-[11px]">
+                      Các món ăn cần được bếp KDS nấu xong và chuyển sang trạng thái <strong>COOKED</strong> trước khi tiến hành thanh toán. Các món <strong>SOLD_OUT (Hết món)</strong> sẽ bị loại bỏ khỏi hóa đơn.
                     </p>
                   </div>
                 </div>
@@ -889,150 +1108,394 @@ export const OrderList: React.FC = () => {
               {/* List of Orders for the selected table */}
               {!isTableOrdersLoading && tableOrders.length > 0 && (
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                      <UtensilsCrossed className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Các đơn món tại bàn ({tableOrders.length} đơn)</span>
-                    </h4>
+                  {/* Table Orders Subheader & Count */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <UtensilsCrossed className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Các đơn món tại bàn</span>
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
+                        {tableOrderStatusFilter === 'ALL'
+                          ? `${tableOrders.length} đơn`
+                          : `${displayedTableOrders.length}/${tableOrders.length} đơn`}
+                      </span>
+                    </div>
                     <span className="text-xs font-bold text-slate-600">
                       Tổng tiền bàn: <span className="text-blue-600 font-black">{totalTableAmount.toLocaleString('vi-VN')} đ</span>
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {tableOrders.map((order, idx) => (
-                      <div
-                        key={order.id || idx}
-                        className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden"
+                  {/* Filter & Sorting Controls for Table Orders */}
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/90 p-3 rounded-2xl border border-slate-200/90 shadow-2xs">
+                    {/* Status Filter Pills */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
+                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1 mr-1 shrink-0">
+                        <Filter className="w-3.5 h-3.5 text-slate-400" />
+                        Lọc:
+                      </span>
+                      {[
+                        { id: 'ALL', label: 'Tất cả', count: tableStatusCounts.ALL, activeClass: 'bg-slate-900 text-white shadow-sm' },
+                        { id: 'WAIT_CONFIRM', label: 'Chờ xác nhận', count: tableStatusCounts.WAIT_CONFIRM, activeClass: 'bg-amber-600 text-white shadow-sm ring-2 ring-amber-400/40' },
+                        { id: 'COOKING', label: 'Đang nấu', count: tableStatusCounts.COOKING, activeClass: 'bg-orange-600 text-white shadow-sm ring-2 ring-orange-400/40' },
+                        { id: 'COOKED', label: 'Đã nấu xong', count: tableStatusCounts.COOKED, activeClass: 'bg-teal-600 text-white shadow-sm ring-2 ring-teal-400/40' },
+                        { id: 'PENDING', label: 'Chờ thanh toán', count: tableStatusCounts.PENDING, activeClass: 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-400/40' },
+                        { id: 'COMPLETED', label: 'Đã hoàn thành', count: tableStatusCounts.COMPLETED, activeClass: 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-400/40' },
+                        { id: 'CANCELED', label: 'Đã hủy', count: tableStatusCounts.CANCELED, activeClass: 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-400/40' },
+                      ].map((tab) => {
+                        const isActive = tableOrderStatusFilter === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setTableOrderStatusFilter(tab.id as any)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                              isActive
+                                ? tab.activeClass
+                                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span>{tab.label}</span>
+                            <span
+                              className={`text-[10px] px-1.5 py-0.2 rounded-full font-extrabold ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : tab.count > 0
+                                  ? 'bg-slate-100 text-slate-700'
+                                  : 'bg-slate-100 text-slate-400'
+                              }`}
+                            >
+                              {tab.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Sorting indicator: Newest first */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 shadow-2xs">
+                        <ArrowDownUp className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Sắp xếp: <strong className="text-blue-700">Mới nhất trước</strong></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Empty state for active filter */}
+                  {displayedTableOrders.length === 0 && tableOrders.length > 0 && (
+                    <div className="py-8 bg-slate-50/70 rounded-2xl border border-dashed border-slate-200 text-center space-y-2">
+                      <p className="text-xs font-bold text-slate-700">
+                        Không có đơn đặt món nào ở trạng thái này tại bàn #{currentTable?.tableNumber || currentTable?.index}.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTableOrderStatusFilter('ALL')}
+                        className="text-xs font-bold text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
-                        {/* Order Header */}
-                        <div className="p-4 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="font-black text-sm text-slate-900">#ORD-{order.id}</span>
-                            <span className="text-[11px] text-slate-500">
-                              {order.createdAt
-                                ? new Date(order.createdAt).toLocaleTimeString('vi-VN', {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })
-                                : ''}
-                            </span>
-                          </div>
-                          {renderStatusBadge(order.status)}
-                        </div>
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Xem lại tất cả ({tableOrders.length}) đơn</span>
+                      </button>
+                    </div>
+                  )}
 
-                        {/* Order Body */}
-                        <div className="p-4 space-y-3 flex-1">
-                          {/* Customer info */}
-                          <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-100">
-                            <div className="space-y-0.5">
-                              <p className="font-bold text-slate-800 flex items-center gap-1">
-                                <User className="w-3.5 h-3.5 text-slate-400" />
-                                <span>{order.customerName || 'Khách tại bàn'}</span>
-                              </p>
-                              <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                                <Phone className="w-3 h-3 text-slate-400" />
-                                <span>{order.customerPhone || 'Không có SĐT'}</span>
-                              </p>
-                            </div>
-                          </div>
-
-                          {/* Dishes list */}
-                          <div className="space-y-1.5">
-                            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                              Món ăn ({(order.details || []).length})
-                            </p>
-                            <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
-                              {(order.details || []).map((item: any, i: number) => (
-                                <div
-                                  key={i}
-                                  className="flex items-center justify-between text-xs py-0.5 text-slate-700"
-                                >
-                                  <span className="font-medium truncate max-w-[170px]">
-                                    {item.foodName}
+                  {/* Grid of Displayed Table Orders */}
+                  {displayedTableOrders.length > 0 && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {paginatedTableOrders.map((order, idx) => (
+                          <div
+                            key={order.id || idx}
+                            className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden"
+                          >
+                            {/* Order Header */}
+                            <div className="p-4 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between">
+                              <div className="flex items-center gap-2">
+                                <span className="font-black text-sm text-slate-900">#ORD-{order.id}</span>
+                                <div className="flex items-center gap-1 text-[11px] text-slate-500" title="Thời gian tạo đơn">
+                                  <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span>
+                                    {order.createdAt
+                                      ? new Date(order.createdAt).toLocaleTimeString('vi-VN', {
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                          second: '2-digit',
+                                        })
+                                      : 'Mới tạo'}
                                   </span>
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="font-bold text-slate-900">x{item.quantity}</span>
-                                    {renderDishStatusBadge(item.status)}
-                                  </div>
                                 </div>
-                              ))}
+                              </div>
+                              {renderStatusBadge(order.status)}
+                            </div>
+
+                            {/* Order Body */}
+                            <div className="p-4 space-y-3 flex-1">
+                              {/* Customer info & Date details */}
+                              <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-100">
+                                <div className="space-y-0.5">
+                                  <p className="font-bold text-slate-800 flex items-center gap-1">
+                                    <User className="w-3.5 h-3.5 text-slate-400" />
+                                    <span>{order.customerName || 'Khách tại bàn'}</span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                                    <Phone className="w-3 h-3 text-slate-400" />
+                                    <span>{order.customerPhone || 'Không có SĐT'}</span>
+                                  </p>
+                                </div>
+                                {order.createdAt && (
+                                  <div className="text-right text-[10px] text-slate-400">
+                                    <span>
+                                      {new Date(order.createdAt).toLocaleDateString('vi-VN')}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Dishes list */}
+                              <div className="space-y-1.5">
+                                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                                  Món ăn ({(order.details || []).length})
+                                </p>
+                                <div className="space-y-1 max-h-32 overflow-y-auto pr-1">
+                                  {(order.details || []).map((item: any, i: number) => (
+                                    <div
+                                      key={i}
+                                      className="flex items-center justify-between text-xs py-0.5 text-slate-700"
+                                    >
+                                      <span className="font-medium truncate max-w-[170px]">
+                                        {item.foodName}
+                                      </span>
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="font-bold text-slate-900">x{item.quantity}</span>
+                                        {renderDishStatusBadge(item.status)}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Order Footer & Action Buttons */}
+                            <div className="p-4 bg-slate-50/50 border-t border-slate-200/80 space-y-3">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-semibold text-slate-500">Thành tiền đơn:</span>
+                                <span className="text-base font-black text-blue-600">
+                                  {(order.totalPrice || 0).toLocaleString('vi-VN')} đ
+                                </span>
+                              </div>
+
+                              {/* Action Buttons */}
+                              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60">
+                                {/* Confirm Button if WAIT_CONFIRM */}
+                                {order.status === 'WAIT_CONFIRM' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleConfirmAction(order.id)}
+                                    disabled={confirmingOrderId === order.id}
+                                    className="py-1.5 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                    title="Xác nhận đơn món (POST /order/api/order/confirm)"
+                                  >
+                                    {confirmingOrderId === order.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>{confirmingOrderId === order.id ? 'Đang xác nhận...' : 'Xác nhận'}</span>
+                                  </button>
+                                )}
+
+                                {/* Complete Button if PENDING */}
+                                {order.status === 'PENDING' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCompleteAction(order.id)}
+                                    className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                                    title="Hoàn thành đơn hàng"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Hoàn thành</span>
+                                  </button>
+                                )}
+
+                                {/* CANCEL ORDER BUTTON - Sets status to CANCELED, keeps in DB */}
+                                {order.status !== 'CANCELED' && order.status !== 'COMPLETED' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCancelAction(order.id)}
+                                    disabled={cancelingOrderId === order.id}
+                                    className="py-1.5 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                                    title="Hủy đơn món này"
+                                  >
+                                    {cancelingOrderId === order.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Ban className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>Hủy đơn</span>
+                                  </button>
+                                ) : order.status === 'CANCELED' ? (
+                                  <span className="py-1 px-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold inline-flex items-center gap-1">
+                                    <XCircle className="w-3 h-3 text-rose-500" />
+                                    <span>Đã hủy</span>
+                                  </span>
+                                ) : null}
+
+                                {/* Detail Button */}
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailOrderId(order.id)}
+                                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
+                                  title="Xem chi tiết đơn món"
+                                >
+                                  <Eye className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
                           </div>
+                        ))}
+                      </div>
+
+                      {/* Pagination Controls Bar for Table Food Orders */}
+                      <div className="bg-slate-50/90 p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row items-center justify-between gap-4">
+                        {/* Left: Size Selector & Count Info */}
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
+                            <span className="font-semibold text-slate-500">Hiển thị:</span>
+                            <select
+                              value={tablePageSize}
+                              onChange={(e) => {
+                                setTablePageSize(Number(e.target.value));
+                                setTableCurrentPage(1);
+                              }}
+                              className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
+                            >
+                              <option value={3}>3 đơn/trang</option>
+                              <option value={6}>6 đơn/trang</option>
+                              <option value={9}>9 đơn/trang</option>
+                              <option value={12}>12 đơn/trang</option>
+                              <option value={24}>24 đơn/trang</option>
+                            </select>
+                          </div>
+
+                          <span className="font-medium">
+                            Đang xem <strong className="text-slate-900">{totalTableItems > 0 ? tableStartIndex + 1 : 0}</strong> - <strong className="text-slate-900">{tableEndIndex}</strong> trên tổng <strong className="text-blue-600">{totalTableItems}</strong> đơn tại bàn
+                          </span>
+
+                          <span className="hidden sm:inline-block text-slate-300">|</span>
+
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-[11px] border border-blue-200">
+                            Trang {safeTableCurrentPage} / {tableTotalPages}
+                          </span>
                         </div>
 
-                        {/* Order Footer & Action Buttons */}
-                        <div className="p-4 bg-slate-50/50 border-t border-slate-200/80 space-y-3">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-500">Thành tiền đơn:</span>
-                            <span className="text-base font-black text-blue-600">
-                              {(order.totalPrice || 0).toLocaleString('vi-VN')} đ
-                            </span>
+                        {/* Right: Page Navigation & Quick Jump */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {/* First Page */}
+                          <button
+                            type="button"
+                            onClick={() => setTableCurrentPage(1)}
+                            disabled={safeTableCurrentPage === 1}
+                            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                            title="Trang đầu tiên"
+                          >
+                            <ChevronsLeft className="w-4 h-4" />
+                          </button>
+
+                          {/* Prev Page */}
+                          <button
+                            type="button"
+                            onClick={() => setTableCurrentPage((prev) => Math.max(1, prev - 1))}
+                            disabled={safeTableCurrentPage === 1}
+                            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                            title="Trang trước"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+
+                          {/* Page Numbers */}
+                          <div className="flex items-center gap-1">
+                            {getTablePageNumbers().map((num, idx) => {
+                              if (typeof num === 'string') {
+                                return (
+                                  <span key={idx} className="px-2 py-1 text-slate-400 text-xs font-bold">
+                                    {num}
+                                  </span>
+                                );
+                              }
+                              const isActive = safeTableCurrentPage === num;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => setTableCurrentPage(num)}
+                                  className={`min-w-[34px] h-[34px] rounded-xl text-xs font-bold transition-all flex items-center justify-center cursor-pointer ${
+                                    isActive
+                                      ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-400/40'
+                                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 shadow-2xs'
+                                  }`}
+                                >
+                                  {num}
+                                </button>
+                              );
+                            })}
                           </div>
 
-                          {/* Action Buttons */}
-                          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60">
-                            {/* Confirm Button if WAIT_CONFIRM */}
-                            {order.status === 'WAIT_CONFIRM' && (
-                              <button
-                                type="button"
-                                onClick={() => handleConfirmAction(order.id)}
-                                disabled={confirmingOrderId === order.id}
-                                className="py-1.5 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                                title="Xác nhận đơn món (POST /order/api/order/confirm)"
-                              >
-                                {confirmingOrderId === order.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                )}
-                                <span>{confirmingOrderId === order.id ? 'Đang xác nhận...' : 'Xác nhận'}</span>
-                              </button>
-                            )}
+                          {/* Next Page */}
+                          <button
+                            type="button"
+                            onClick={() => setTableCurrentPage((prev) => Math.min(tableTotalPages, prev + 1))}
+                            disabled={safeTableCurrentPage >= tableTotalPages}
+                            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                            title="Trang tiếp theo"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
 
-                            {/* Complete Button if PENDING */}
-                            {order.status === 'PENDING' && (
-                              <button
-                                type="button"
-                                onClick={() => handleCompleteAction(order.id)}
-                                className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                                title="Hoàn thành đơn hàng"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>Hoàn thành</span>
-                              </button>
-                            )}
+                          {/* Last Page */}
+                          <button
+                            type="button"
+                            onClick={() => setTableCurrentPage(tableTotalPages)}
+                            disabled={safeTableCurrentPage >= tableTotalPages}
+                            className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                            title="Trang cuối cùng"
+                          >
+                            <ChevronsRight className="w-4 h-4" />
+                          </button>
 
-                            {/* DELETE / CANCEL ORDER BUTTON - ALWAYS AVAILABLE FOR ANY STATUS */}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAction(order.id)}
-                              disabled={deletingOrderId === order.id}
-                              className="py-1.5 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                              title="Hủy / Xóa đơn món này khỏi bàn"
+                          {/* Jump to Page Form */}
+                          {tableTotalPages > 1 && (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                const p = parseInt(tableJumpPageInput, 10);
+                                if (!isNaN(p) && p >= 1 && p <= tableTotalPages) {
+                                  setTableCurrentPage(p);
+                                  setTableJumpPageInput('');
+                                }
+                              }}
+                              className="flex items-center gap-1.5 ml-1 pl-2 border-l border-slate-200"
                             >
-                              {deletingOrderId === order.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                              <span>Hủy đơn</span>
-                            </button>
-
-                            {/* Detail Button */}
-                            <button
-                              type="button"
-                              onClick={() => setDetailOrderId(order.id)}
-                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-                              title="Xem chi tiết đơn món"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                          </div>
+                              <span className="text-xs text-slate-500 font-medium hidden sm:inline">Đến:</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={tableTotalPages}
+                                value={tableJumpPageInput}
+                                onChange={(e) => setTableJumpPageInput(e.target.value)}
+                                placeholder={`${safeTableCurrentPage}`}
+                                className="w-12 px-2 py-1.5 text-xs text-center font-bold bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                              />
+                              <button
+                                type="submit"
+                                className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors shadow-2xs"
+                              >
+                                Đi
+                              </button>
+                            </form>
+                          )}
                         </div>
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1122,71 +1585,238 @@ export const OrderList: React.FC = () => {
           </div>
 
           {/* Grid / List of All Orders */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredOrders.map((order, index) => (
-              <div
-                key={order.id || index}
-                className="bg-white rounded-2xl border border-slate-200/90 hover:border-slate-300 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden"
+          {sortedAllOrders.length === 0 ? (
+            <div className="py-12 bg-white rounded-2xl border border-dashed border-slate-200 text-center space-y-2">
+              <p className="text-xs font-bold text-slate-700">Không tìm thấy đơn đặt món nào phù hợp.</p>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="text-xs font-bold text-blue-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                <div className="p-4 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-sm text-slate-900">#ORD-{order.id}</span>
-                    <span className="px-2 py-0.5 bg-slate-200/80 rounded-md text-[11px] font-bold text-slate-700">
-                      {order.tableName || `Bàn #${order.tableId || '?'}`}
-                    </span>
-                  </div>
-                  {renderStatusBadge(order.status)}
-                </div>
+                <RotateCcw className="w-3 h-3" />
+                <span>Đặt lại bộ lọc tìm kiếm</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {paginatedAllOrders.map((order, index) => (
+                  <div
+                    key={order.id || index}
+                    className="bg-white rounded-2xl border border-slate-200/90 hover:border-slate-300 shadow-2xs hover:shadow-md transition-all flex flex-col justify-between overflow-hidden"
+                  >
+                    <div className="p-4 bg-slate-50/70 border-b border-slate-200/80 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-sm text-slate-900">#ORD-{order.id}</span>
+                        <span className="px-2 py-0.5 bg-slate-200/80 rounded-md text-[11px] font-bold text-slate-700">
+                          {order.tableName || `Bàn #${order.tableId || '?'}`}
+                        </span>
+                      </div>
+                      {renderStatusBadge(order.status)}
+                    </div>
 
-                <div className="p-4 space-y-3 flex-1">
-                  <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-100">
-                    <div className="space-y-0.5">
-                      <p className="font-bold text-slate-800 flex items-center gap-1">
-                        <User className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{order.customerName || 'Khách tại bàn'}</span>
-                      </p>
-                      <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                        <Phone className="w-3 h-3 text-slate-400" />
-                        <span>{order.customerPhone || 'Không có SĐT'}</span>
-                      </p>
+                    <div className="p-4 space-y-3 flex-1">
+                      <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-100">
+                        <div className="space-y-0.5">
+                          <p className="font-bold text-slate-800 flex items-center gap-1">
+                            <User className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{order.customerName || 'Khách tại bàn'}</span>
+                          </p>
+                          <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            <span>{order.customerPhone || 'Không có SĐT'}</span>
+                          </p>
+                        </div>
+                        {order.createdAt && (
+                          <div className="text-right text-[10px] text-slate-400">
+                            <span>
+                              {new Date(order.createdAt).toLocaleTimeString('vi-VN', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-1 max-h-24 overflow-y-auto">
+                        {(order.details || order.orderDetailDtos || []).map((item: any, i: number) => (
+                          <div key={i} className="flex justify-between text-xs py-0.5 text-slate-700">
+                            <span className="font-medium truncate max-w-[180px]">{item.foodName}</span>
+                            <span className="font-bold">x{item.quantity}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="p-4 bg-slate-50/50 border-t border-slate-200/80 flex items-center justify-between">
+                      <span className="text-base font-black text-blue-600">
+                        {(order.totalPrice || 0).toLocaleString('vi-VN')} đ
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteAction(order.id)}
+                          className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                          title="Xóa vĩnh viễn đơn hàng khỏi DB (DELETE)"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDetailOrderId(order.id)}
+                          className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
+                ))}
+              </div>
 
-                  <div className="space-y-1 max-h-24 overflow-y-auto">
-                    {(order.details || order.orderDetailDtos || []).map((item: any, i: number) => (
-                      <div key={i} className="flex justify-between text-xs py-0.5 text-slate-700">
-                        <span className="font-medium truncate max-w-[180px]">{item.foodName}</span>
-                        <span className="font-bold">x{item.quantity}</span>
-                      </div>
-                    ))}
+              {/* Pagination Controls Bar for ALL_ORDERS */}
+              <div className="bg-slate-50/90 p-4 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col lg:flex-row items-center justify-between gap-4">
+                {/* Left: Size Selector & Count Info */}
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                  <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
+                    <span className="font-semibold text-slate-500">Hiển thị:</span>
+                    <select
+                      value={allOrdersPageSize}
+                      onChange={(e) => {
+                        setAllOrdersPageSize(Number(e.target.value));
+                        setAllOrdersCurrentPage(1);
+                      }}
+                      className="bg-transparent font-bold text-slate-800 focus:outline-none cursor-pointer"
+                    >
+                      <option value={3}>3 đơn/trang</option>
+                      <option value={6}>6 đơn/trang</option>
+                      <option value={9}>9 đơn/trang</option>
+                      <option value={12}>12 đơn/trang</option>
+                      <option value={24}>24 đơn/trang</option>
+                    </select>
                   </div>
+
+                  <span className="font-medium">
+                    Đang xem <strong className="text-slate-900">{totalAllItems > 0 ? allOrdersStartIndex + 1 : 0}</strong> - <strong className="text-slate-900">{allOrdersEndIndex}</strong> trên tổng <strong className="text-blue-600">{totalAllItems}</strong> đơn
+                  </span>
+
+                  <span className="hidden sm:inline-block text-slate-300">|</span>
+
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-[11px] border border-blue-200">
+                    Trang {safeAllOrdersCurrentPage} / {allOrdersTotalPages}
+                  </span>
                 </div>
 
-                <div className="p-4 bg-slate-50/50 border-t border-slate-200/80 flex items-center justify-between">
-                  <span className="text-base font-black text-blue-600">
-                    {(order.totalPrice || 0).toLocaleString('vi-VN')} đ
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteAction(order.id)}
-                      className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                      title="Hủy đơn"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDetailOrderId(order.id)}
-                      className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
-                    >
-                      <Eye className="w-4 h-4" />
-                    </button>
+                {/* Right: Page Navigation & Quick Jump */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* First Page */}
+                  <button
+                    type="button"
+                    onClick={() => setAllOrdersCurrentPage(1)}
+                    disabled={safeAllOrdersCurrentPage === 1}
+                    className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                    title="Trang đầu tiên"
+                  >
+                    <ChevronsLeft className="w-4 h-4" />
+                  </button>
+
+                  {/* Prev Page */}
+                  <button
+                    type="button"
+                    onClick={() => setAllOrdersCurrentPage((prev) => Math.max(1, prev - 1))}
+                    disabled={safeAllOrdersCurrentPage === 1}
+                    className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                    title="Trang trước"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+
+                  {/* Page Numbers */}
+                  <div className="flex items-center gap-1">
+                    {getAllOrdersPageNumbers().map((num, idx) => {
+                      if (typeof num === 'string') {
+                        return (
+                          <span key={idx} className="px-2 py-1 text-slate-400 text-xs font-bold">
+                            {num}
+                          </span>
+                        );
+                      }
+                      const isActive = safeAllOrdersCurrentPage === num;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setAllOrdersCurrentPage(num)}
+                          className={`min-w-[34px] h-[34px] rounded-xl text-xs font-bold transition-all flex items-center justify-center cursor-pointer ${
+                            isActive
+                              ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-400/40'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 shadow-2xs'
+                          }`}
+                        >
+                          {num}
+                        </button>
+                      );
+                    })}
                   </div>
+
+                  {/* Next Page */}
+                  <button
+                    type="button"
+                    onClick={() => setAllOrdersCurrentPage((prev) => Math.min(allOrdersTotalPages, prev + 1))}
+                    disabled={safeAllOrdersCurrentPage >= allOrdersTotalPages}
+                    className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                    title="Trang tiếp theo"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  {/* Last Page */}
+                  <button
+                    type="button"
+                    onClick={() => setAllOrdersCurrentPage(allOrdersTotalPages)}
+                    disabled={safeAllOrdersCurrentPage >= allOrdersTotalPages}
+                    className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shadow-2xs"
+                    title="Trang cuối cùng"
+                  >
+                    <ChevronsRight className="w-4 h-4" />
+                  </button>
+
+                  {/* Jump to Page Form */}
+                  {allOrdersTotalPages > 1 && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const p = parseInt(allOrdersJumpPageInput, 10);
+                        if (!isNaN(p) && p >= 1 && p <= allOrdersTotalPages) {
+                          setAllOrdersCurrentPage(p);
+                          setAllOrdersJumpPageInput('');
+                        }
+                      }}
+                      className="flex items-center gap-1.5 ml-1 pl-2 border-l border-slate-200"
+                    >
+                      <span className="text-xs text-slate-500 font-medium hidden sm:inline">Đến:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={allOrdersTotalPages}
+                        value={allOrdersJumpPageInput}
+                        onChange={(e) => setAllOrdersJumpPageInput(e.target.value)}
+                        placeholder={`${safeAllOrdersCurrentPage}`}
+                        className="w-12 px-2 py-1.5 text-xs text-center font-bold bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors shadow-2xs"
+                      >
+                        Đi
+                      </button>
+                    </form>
+                  )}
                 </div>
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1219,6 +1849,10 @@ export const OrderList: React.FC = () => {
       <TablePaymentModal
         isOpen={isPaymentModalOpen}
         onClose={() => setIsPaymentModalOpen(false)}
+        onPaymentSuccess={() => {
+          refreshOrders();
+          if (selectedTableId) fetchOrdersForSelectedTable(selectedTableId);
+        }}
         table={currentTable}
         floor={currentFloor}
         restaurant={currentRestaurant || null}

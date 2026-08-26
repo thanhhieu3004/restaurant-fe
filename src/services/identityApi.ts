@@ -6,6 +6,8 @@ export interface RegisterDto {
   email: string;
   password?: string;
   role: string;
+  lastName?: string;
+  firstName?: string;
 }
 
 export interface UpdateUserDto {

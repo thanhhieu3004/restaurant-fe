@@ -203,10 +203,15 @@ export const MenuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   // Initial mount data load
+  const hasLoadedMenuRef = React.useRef(false);
+
   useEffect(() => {
-    refetchCategories();
-    refetchCombos();
-    refetchFoods();
+    if (!hasLoadedMenuRef.current) {
+      hasLoadedMenuRef.current = true;
+      refetchCategories();
+      refetchCombos();
+      refetchFoods();
+    }
   }, [refetchCategories, refetchCombos, refetchFoods]);
 
   /**

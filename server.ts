@@ -282,7 +282,7 @@ async function startServer() {
   const handleTableQrCodeApi = async (req: express.Request, res: express.Response) => {
     const rawQrCode = req.params.qrCode || (req.params as Record<string, string>)[0] || "";
     const qrCode = Array.isArray(rawQrCode) ? rawQrCode[0] : String(rawQrCode);
-    const cleanQrCode = decodeURIComponent(qrCode).trim();
+    const cleanQrCode = decodeURIComponent(qrCode).replace(/^\$/, "").trim();
     await forwardRestaurantToGateway(req, res, `/restaurant/api/table/qrCode/${cleanQrCode}`);
   };
 
@@ -474,12 +474,24 @@ async function startServer() {
     }
   );
 
-  // Payment APIs (InvoiceController behind API Gateway as in payment-api.md)
+  // Payment & Invoice APIs (InvoiceController behind API Gateway as in invoice-api.md)
   app.all(
     ["/payment/api/invoice", "/payment/api/invoice/*all", "/api/invoice", "/api/invoice/*all"],
     async (req, res) => {
       let targetPath = req.path;
       if (targetPath.startsWith("/api/invoice")) {
+        targetPath = `/payment${targetPath}`;
+      }
+      await forwardRestaurantToGateway(req, res, targetPath);
+    }
+  );
+
+  // Transaction APIs (TransactionController behind API Gateway as in transaction-api.md)
+  app.all(
+    ["/payment/api/transaction", "/payment/api/transaction/*all", "/api/transaction", "/api/transaction/*all"],
+    async (req, res) => {
+      let targetPath = req.path;
+      if (targetPath.startsWith("/api/transaction")) {
         targetPath = `/payment${targetPath}`;
       }
       await forwardRestaurantToGateway(req, res, targetPath);

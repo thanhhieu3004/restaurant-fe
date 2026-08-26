@@ -101,6 +101,20 @@ const DataProviders: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   );
 };
 
+const CustomerDataProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  return (
+    <AuthProvider>
+      <RestaurantProvider>
+        <MenuProvider>
+          <OrderProvider>
+            <CustomerProvider>{children}</CustomerProvider>
+          </OrderProvider>
+        </MenuProvider>
+      </RestaurantProvider>
+    </AuthProvider>
+  );
+};
+
 const ProtectedAdminLayoutInner: React.FC = () => {
   const { isAuthenticated, isLoading, user } = useAuth();
 
@@ -132,8 +146,8 @@ export const AdminLayout: React.FC = () => {
 
 export const CustomerPublicLayout: React.FC = () => {
   return (
-    <DataProviders>
+    <CustomerDataProviders>
       <CustomerRouteLayout />
-    </DataProviders>
+    </CustomerDataProviders>
   );
 };

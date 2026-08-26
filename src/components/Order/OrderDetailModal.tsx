@@ -18,6 +18,8 @@ import {
   Lock,
   RefreshCw,
   Search,
+  Ban,
+  XCircle,
 } from 'lucide-react';
 import { useOrder } from '../../context/OrderContext';
 import { useMenu } from '../../context/MenuContext';
@@ -54,6 +56,8 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     updateOrder,
     updateOrderStatus,
     confirmOrder,
+    cancelOrder,
+    deleteOrder,
   } = useOrder();
 
   const { foods, categories, refetchFoods } = useMenu();
@@ -323,39 +327,49 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   };
 
   // Status transition handler
-  const handleOrderStatusTransition = async (targetStatus: OrderStatus) => {
+  const handleOrderStatusTransition = async (targetStatus: OrderStatus | 'CONFIRM') => {
     setActionFeedback(null);
     setIsSaving(true);
     try {
       let res;
-      if (targetStatus === 'WAITING') {
+      if (targetStatus === 'CONFIRM' || activeOrder.status === 'WAIT_CONFIRM') {
         res = await confirmOrder(activeOrder.id);
       } else {
-        res = await updateOrderStatus(activeOrder.id, targetStatus);
+        res = await updateOrderStatus(activeOrder.id, targetStatus as OrderStatus);
       }
       if (res.success) {
         setActionFeedback({
           type: 'success',
-          msg: res.message || (targetStatus === 'WAITING' ? 'Xác nhận đơn món thành công!' : 'Chuyển trạng thái đơn thành công!'),
+          msg: res.message || 'Xác nhận đơn món thành công! (API POST /order/api/order/confirm)',
         });
-        setModalOrder((prev) => (prev ? { ...prev, status: targetStatus } : null));
+        const refreshed = await getOrderById(activeOrder.id);
+        if (refreshed.success && refreshed.mappedOrder) {
+          setModalOrder(refreshed.mappedOrder);
+        } else {
+          setModalOrder((prev) => (prev ? { ...prev, status: 'WAITING' } : null));
+        }
       } else {
         setActionFeedback({
           type: 'error',
           msg: res.message || 'Thao tác trạng thái đơn thất bại!',
         });
       }
+    } catch (err: any) {
+      setActionFeedback({
+        type: 'error',
+        msg: err?.message || 'Có lỗi xảy ra khi xác nhận đơn món.',
+      });
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Delete Order handler (Hard delete for ANY status via DELETE /order/api/order/{id})
-  const handleDeleteOrder = async () => {
+  // Cancel Order handler (Calls DELETE /order/api/order/{id} - @DeleteMapping("/{id}") in order-api.md)
+  const handleCancelOrder = async () => {
     if (!activeOrder) return;
     if (
       !confirm(
-        `Bạn có chắc chắn muốn xóa vĩnh viễn đơn hàng #${activeOrder.id}? Thao tác này sẽ xóa đơn hoàn toàn khỏi hệ thống (API DELETE /order/api/order/${activeOrder.id}) và không thể hoàn tác.`
+        `Bạn có chắc chắn muốn hủy đơn hàng #${activeOrder.id}?`
       )
     ) {
       return;
@@ -365,18 +379,18 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     try {
       const res = await deleteOrder(activeOrder.id);
       if (res.success) {
-        alert(`Đã xóa vĩnh viễn đơn hàng #${activeOrder.id} thành công.`);
+        alert(res.message || `Đã hủy đơn hàng #${activeOrder.id} thành công.`);
         onClose();
       } else {
         setActionFeedback({
           type: 'error',
-          msg: res.message || 'Xóa đơn hàng thất bại từ máy chủ.',
+          msg: res.message || 'Hủy đơn hàng thất bại từ máy chủ.',
         });
       }
     } catch (err: any) {
       setActionFeedback({
         type: 'error',
-        msg: err?.message || 'Lỗi khi gọi API xóa đơn hàng.',
+        msg: err?.message || 'Lỗi khi gọi API hủy đơn hàng.',
       });
     } finally {
       setIsSaving(false);
@@ -529,7 +543,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           <div className="px-6 py-2.5 bg-amber-50 border-b border-amber-200 text-amber-900 text-xs font-bold flex items-center gap-2">
             <Lock className="w-4 h-4 text-amber-600 shrink-0" />
             <span>
-              Trạng thái <strong>{ORDER_STATUS_LABELS_VI[activeOrder.status] || activeOrder.status}</strong>: Chỉ có thể xem chi tiết món. Bạn vẫn có thể thực hiện xóa vĩnh viễn đơn hàng ở bất kỳ trạng thái nào nếu cần.
+              Trạng thái <strong>{ORDER_STATUS_LABELS_VI[activeOrder.status] || activeOrder.status}</strong>: Chỉ có thể xem chi tiết món.
             </span>
           </div>
         ) : (
@@ -537,7 +551,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             <div className="flex items-center gap-2">
               <Info className="w-4 h-4 text-blue-600 shrink-0" />
               <span>
-                Đơn hàng ở trạng thái <strong>Chờ xác nhận (WAIT_CONFIRM)</strong>. Nhấn <strong>Chỉnh sửa món</strong> để thêm/xóa món ăn hoặc nhấn <strong>Xóa đơn hàng</strong> để xóa vĩnh viễn khỏi hệ thống.
+                Đơn hàng ở trạng thái <strong>Chờ xác nhận (WAIT_CONFIRM)</strong>. Nhấn <strong>Xác nhận</strong> để duyệt đơn hoặc nhấn <strong>Chỉnh sửa món</strong> để thay đổi danh sách món ăn.
               </span>
             </div>
           </div>
@@ -886,62 +900,76 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Order Status Transition & Delete Order Actions Banner */}
+          {/* Order Status Transition & Cancel/Delete Order Actions Banner */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-3">
             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-amber-600" />
-              <span>Thao tác đơn hàng (Chuyển trạng thái / Xóa đơn món)</span>
+              <span>Thao tác đơn hàng (Chuyển trạng thái / Hủy đơn)</span>
             </h3>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {(canTransitionOrderStatus(activeOrder.status, 'COOKING') || canTransitionOrderStatus(activeOrder.status, 'WAITING')) && (
+            {activeOrder.status === 'CANCELED' ? (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-800">
+                <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Đơn hàng đã bị hủy (CANCELED):</strong> Thông tin đơn và các món ăn vẫn được lưu giữ trong cơ sở dữ liệu để tra cứu lịch sử.
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {activeOrder.status === 'WAIT_CONFIRM' ? (
+                  <button
+                    type="button"
+                    onClick={() => handleOrderStatusTransition('CONFIRM')}
+                    disabled={isSaving}
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    title="Xác nhận đơn món qua API POST /order/api/order/confirm?orderId=..."
+                  >
+                    {isSaving ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4" />
+                    )}
+                    <span>Xác nhận</span>
+                  </button>
+                ) : (
+                  canTransitionOrderStatus(activeOrder.status, 'COOKING') && (
+                    <button
+                      type="button"
+                      onClick={() => handleOrderStatusTransition('COOKING')}
+                      disabled={isSaving}
+                      className="px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <ChefHat className="w-4 h-4" />
+                      <span>Chuyển sang Đang nấu (COOKING)</span>
+                    </button>
+                  )
+                )}
+
+                {canTransitionOrderStatus(activeOrder.status, 'COMPLETED') && (
+                  <button
+                    type="button"
+                    onClick={() => handleOrderStatusTransition('COMPLETED')}
+                    disabled={isSaving}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Hoàn thành đơn hàng (COMPLETED)</span>
+                  </button>
+                )}
+
+                {/* Cancel order button: Sets status to CANCELED, keeps DB record */}
                 <button
                   type="button"
-                  onClick={() => handleOrderStatusTransition('COOKING')}
+                  onClick={handleCancelOrder}
                   disabled={isSaving}
-                  className="px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  title="Hủy đơn hàng"
                 >
-                  <ChefHat className="w-4 h-4" />
-                  <span>Chuyển sang Đang nấu (COOKING)</span>
+                  <Ban className="w-4 h-4" />
+                  <span>Hủy đơn đặt món</span>
                 </button>
-              )}
-
-              {canTransitionOrderStatus(activeOrder.status, 'PENDING') && (
-                <button
-                  type="button"
-                  onClick={() => handleOrderStatusTransition('PENDING')}
-                  disabled={isSaving}
-                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Clock className="w-4 h-4" />
-                  <span>Chuyển sang Chờ thanh toán (PENDING)</span>
-                </button>
-              )}
-
-              {canTransitionOrderStatus(activeOrder.status, 'COMPLETED') && (
-                <button
-                  type="button"
-                  onClick={() => handleOrderStatusTransition('COMPLETED')}
-                  disabled={isSaving}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Hoàn thành đơn hàng (COMPLETED)</span>
-                </button>
-              )}
-
-              {/* Hard delete button available for ANY status */}
-              <button
-                type="button"
-                onClick={handleDeleteOrder}
-                disabled={isSaving}
-                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all shadow-2xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                title="Xóa vĩnh viễn đơn hàng khỏi hệ thống (Áp dụng cho mọi trạng thái)"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Xóa đơn hàng (API DELETE)</span>
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         </div>
 

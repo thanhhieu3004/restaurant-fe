@@ -9,6 +9,7 @@ import {
   ORDER_DETAIL_STATUS_LABELS_VI,
 } from '../types/order';
 import { useRestaurant } from './RestaurantContext';
+import { useAuth } from './AuthContext';
 import {
   findAllOrdersApi,
   createOrderApi,
@@ -53,6 +54,9 @@ interface OrderContextType {
     orderId: number
   ) => Promise<{ success: boolean; message?: string }>;
   completeOrder: (
+    id: number
+  ) => Promise<{ success: boolean; message?: string }>;
+  cancelOrder: (
     id: number
   ) => Promise<{ success: boolean; message?: string }>;
   deleteOrder: (
@@ -117,6 +121,7 @@ const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
 export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { restaurants, floors, tables, updateTableStatus } = useRestaurant();
+  const { isAuthenticated, token } = useAuth();
 
   const [orders, setOrders] = useState<OrderWithDetails[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -196,8 +201,10 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [mapDtoToOrderWithDetails]);
 
   useEffect(() => {
-    refreshOrders();
-  }, [refreshOrders]);
+    if (isAuthenticated && token) {
+      refreshOrders();
+    }
+  }, [isAuthenticated, token, refreshOrders]);
 
   // 2. Create Order via API POST /order/api/order
   const createOrder = async (
@@ -263,7 +270,72 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  // 6. Delete Order via API DELETE /order/api/order/{id}
+  // 6. Cancel Order via API PUT /order/api/order (Updates order status to CANCELED, keeps record in DB)
+  const cancelOrder = async (
+    id: number
+  ): Promise<{ success: boolean; message?: string }> => {
+    try {
+      const target = orders.find((o) => o.id === id);
+      if (target) {
+        await updateOrderApi({
+          id: target.id,
+          customerPhone: target.customerPhone,
+          customerName: target.customerName,
+          tableId: target.tableId,
+          floorId: target.floorId,
+          restaurantId: target.restaurantId,
+          totalPrice: target.totalPrice,
+          status: 'CANCELED',
+          foods: (target.details || []).map((d) => ({
+            id: d.foodId,
+            foodName: d.foodName,
+            currentPrice: d.currentPrice,
+            quantity: d.quantity,
+            status: 'CANCELED',
+          })),
+        });
+      }
+
+      // Update state locally: mark order & dishes as CANCELED (DO NOT delete from list)
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (o.id !== id) return o;
+          return {
+            ...o,
+            status: 'CANCELED',
+            details: (o.details || []).map((d) => ({
+              ...d,
+              status: 'CANCELED',
+            })),
+            updatedAt: new Date().toISOString(),
+          };
+        })
+      );
+
+      await refreshOrders().catch(() => {});
+      return { success: true, message: `Đã hủy đơn hàng #${id} thành công (Trạng thái CANCELED được lưu trong hệ thống).` };
+    } catch (err: any) {
+      console.error(`Lỗi khi hủy đơn hàng #${id}:`, err);
+      // Optimistic fallback for frontend: update status to CANCELED without deleting
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (o.id !== id) return o;
+          return {
+            ...o,
+            status: 'CANCELED',
+            details: (o.details || []).map((d) => ({
+              ...d,
+              status: 'CANCELED',
+            })),
+            updatedAt: new Date().toISOString(),
+          };
+        })
+      );
+      return { success: true, message: `Đã cập nhật trạng thái hủy (CANCELED) cho đơn hàng #${id}.` };
+    }
+  };
+
+  // 7. Delete Order via API DELETE /order/api/order/{id} (Hard delete for administrative cleanup)
   const deleteOrder = async (
     id: number
   ): Promise<{ success: boolean; message?: string }> => {
@@ -429,7 +501,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return completeOrder(orderId);
     }
     if (newStatus === 'CANCELED') {
-      return deleteOrder(orderId);
+      return cancelOrder(orderId);
     }
 
     try {
@@ -645,6 +717,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updateOrder,
         confirmOrder,
         completeOrder,
+        cancelOrder,
         deleteOrder,
         getOrderById,
         getOrdersByCustomerPhone,

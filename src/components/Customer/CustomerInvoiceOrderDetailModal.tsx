@@ -164,7 +164,7 @@ export const CustomerInvoiceOrderDetailModal: React.FC<CustomerInvoiceOrderDetai
               <div>
                 <span className="text-slate-400 block text-[11px]">Phương thức thanh toán</span>
                 <span className="font-bold text-blue-700 block">
-                  {invoice.method === 'DIRECT' ? 'Tiền mặt (DIRECT)' : 'Chuyển khoản QR (ONLINE)'}
+                  {(invoice.method || '').toUpperCase() === 'CASH' || (invoice.method || '').toUpperCase() === 'DIRECT' ? 'Tiền mặt (CASH)' : 'Chuyển khoản (ONLINE)'}
                 </span>
               </div>
 

@@ -95,8 +95,8 @@ export const CustomerReservation: React.FC = () => {
       : tables.filter(
           (t) => (t.restaurantId === selectedRestId || !t.restaurantId) && t.floorId === selectedFloorId
         );
-    return filterAvailableTables(baseTables, floorReservations, selectedCheckinMs, Date.now());
-  }, [floorTables, tables, selectedRestId, selectedFloorId, floorReservations, selectedCheckinMs]);
+    return filterAvailableTables(baseTables, floorReservations, selectedCheckinMs, Date.now(), numberOfGuests);
+  }, [floorTables, tables, selectedRestId, selectedFloorId, floorReservations, selectedCheckinMs, numberOfGuests]);
 
   // Auto-select table
   useEffect(() => {

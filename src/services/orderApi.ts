@@ -99,6 +99,8 @@ export async function findAllOrdersApi(): Promise<OrderDto[]> {
 /**
  * Request POST /order/api/order
  * Method create in OrderController (order-api.md)
+ * @PostMapping
+ * public ResponseEntity<ApiResponse<OrderDto>> create(@RequestBody OrderCreateRequest request)
  */
 export async function create(request: OrderCreateRequest): Promise<OrderDto> {
   const url = '/order/api/order';
@@ -111,15 +113,24 @@ export async function create(request: OrderCreateRequest): Promise<OrderDto> {
     body: JSON.stringify(request),
   });
 
+  const responseJson: ApiResponse<OrderDto> | null = await response.json().catch(() => null);
+
   if (!response.ok) {
-    const errJson = await response.json().catch(() => null);
-    throw new Error(
-      errJson?.message || `Lỗi máy chủ (${response.status}) khi gửi yêu cầu đặt món.`
-    );
+    const errorMessage =
+      responseJson?.message ||
+      `Lỗi máy chủ (${response.status}) khi gửi yêu cầu đặt món.`;
+    throw new Error(errorMessage);
   }
 
-  const result: ApiResponse<OrderDto> = await response.json();
-  return result.body;
+  if (responseJson && responseJson.body) {
+    return responseJson.body;
+  }
+
+  if (responseJson?.message) {
+    throw new Error(responseJson.message);
+  }
+
+  throw new Error('Máy chủ không trả về thông tin đơn món vừa tạo.');
 }
 
 // Alias for backwards compatibility
@@ -152,6 +163,21 @@ export async function updateOrderApi(request: OrderUpdateRequest): Promise<Order
 }
 
 /**
+ * Request to cancel an order: updates order status to CANCELED via PUT /order/api/order
+ * Persists the order in the database with status CANCELED instead of hard-deleting it.
+ */
+export async function cancelOrderApi(request: OrderUpdateRequest): Promise<OrderDto> {
+  return updateOrderApi({
+    ...request,
+    status: 'CANCELED',
+    foods: (request.foods || []).map((f) => ({
+      ...f,
+      status: 'CANCELED',
+    })),
+  });
+}
+
+/**
  * Request DELETE /order/api/order/{id}
  * Method delete in OrderController (order-api.md)
  */
@@ -167,7 +193,7 @@ export async function deleteOrderApi(id: number): Promise<boolean> {
   const errJson = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error(
-      errJson?.message || `Lỗi máy chủ (${response.status}) khi hủy đơn hàng #${id}.`
+      errJson?.message || `Lỗi máy chủ (${response.status}) khi xóa đơn hàng #${id}.`
     );
   }
 
@@ -226,19 +252,19 @@ export async function confirmOrderApi(orderId: number): Promise<boolean> {
 }
 
 /**
- * Request GET /order/api/order/pay?tableId=...&restaurantId=...&floorId=...
+ * Request GET /order/api/order/pay?tableId=...
  * Method findOrderToPayByTable in OrderController (order-api.md)
  */
 export async function fetchOrderToPayByTableApi(
   tableId: number,
-  restaurantId: number,
-  floorId: number
+  restaurantId?: number,
+  floorId?: number
 ): Promise<OrderDto[]> {
   const params = new URLSearchParams({
     tableId: String(tableId),
-    restaurantId: String(restaurantId),
-    floorId: String(floorId),
   });
+  if (restaurantId) params.append('restaurantId', String(restaurantId));
+  if (floorId) params.append('floorId', String(floorId));
 
   const url = `/order/api/order/pay?${params.toString()}`;
   const response = await fetchWithAuth(url, {
@@ -269,14 +295,14 @@ export async function fetchOrderToPayByTableApi(
  */
 export async function fetchOrdersByTable(
   tableId: number,
-  floorId: number,
-  restaurantId: number
+  floorId?: number,
+  restaurantId?: number
 ): Promise<OrderDto[]> {
   const params = new URLSearchParams({
     tableId: String(tableId),
-    floorId: String(floorId),
-    restaurantId: String(restaurantId),
   });
+  if (floorId !== undefined && floorId !== null) params.append('floorId', String(floorId));
+  if (restaurantId !== undefined && restaurantId !== null) params.append('restaurantId', String(restaurantId));
 
   const url = `/order/api/order/table?${params.toString()}`;
   const response = await fetchWithAuth(url, {
@@ -293,8 +319,10 @@ export async function fetchOrdersByTable(
     );
   }
 
-  const result: ApiResponse<OrderDto[]> = await response.json();
-  return result.body || [];
+  const result = await response.json().catch(() => ({ body: [] }));
+  if (Array.isArray(result)) return result;
+  if (result && Array.isArray(result.body)) return result.body;
+  return [];
 }
 
 /**

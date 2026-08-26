@@ -190,12 +190,26 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   }, []);
 
-  // Trigger data fetching automatically after login is successful
+  const hasInitialFetchedRef = React.useRef(false);
+
+  // Keep state refs updated for stable callbacks
+  const tablesRef = React.useRef(tables);
+  const restaurantsRef = React.useRef(restaurants);
+  const floorsRef = React.useRef(floors);
+
   useEffect(() => {
-    if (isAuthenticated && token) {
+    tablesRef.current = tables;
+    restaurantsRef.current = restaurants;
+    floorsRef.current = floors;
+  }, [tables, restaurants, floors]);
+
+  // Trigger data fetching on mount
+  useEffect(() => {
+    if (!hasInitialFetchedRef.current) {
+      hasInitialFetchedRef.current = true;
       refreshAllData();
     }
-  }, [isAuthenticated, token, refreshAllData]);
+  }, [refreshAllData]);
 
   const setSelectedRestaurantId = (id: number) => {
     setSelectedRestaurantIdState(id);
@@ -289,13 +303,13 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, []);
 
   // Helper Queries
-  const getFloorsByRestaurant = (restaurantId: number) => {
+  const getFloorsByRestaurant = useCallback((restaurantId: number) => {
     return floors
       .filter((f) => f.restaurantId === restaurantId)
       .sort((a, b) => a.index - b.index);
-  };
+  }, [floors]);
 
-  const getTablesByRestaurant = (restaurantId: number) => {
+  const getTablesByRestaurant = useCallback((restaurantId: number) => {
     const restaurantFloorIds = new Set(
       floors.filter((f) => f.restaurantId === restaurantId).map((f) => f.id)
     );
@@ -305,16 +319,16 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         t.restaurantId === restaurantId ||
         (t.floorId && restaurantFloorIds.has(t.floorId))
     );
-  };
+  }, [floors, tables]);
 
-  const getTablesByFloor = (floorId: number) => {
+  const getTablesByFloor = useCallback((floorId: number) => {
     return tables.filter((t) => t.floorId === floorId);
-  };
+  }, [tables]);
 
   /**
    * Get Single Restaurant by ID (GET /restaurant/api/restaurant/{id})
    */
-  const getRestaurantById = async (id: number): Promise<RestaurantEntity | null> => {
+  const getRestaurantById = useCallback(async (id: number): Promise<RestaurantEntity | null> => {
     try {
       const res = await getRestaurantByIdApi(id);
       if (res && res.body) {
@@ -324,7 +338,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       console.warn(`getRestaurantByIdApi failed for ID #${id}, falling back to local memory:`, err);
     }
     return restaurants.find((r) => r.id === id) || null;
-  };
+  }, [restaurants]);
 
   /**
    * Create Restaurant (POST /restaurant/api/restaurant)
@@ -732,7 +746,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   /**
    * Get Single Table by ID (GET /restaurant/api/table/{id})
    */
-  const getTableById = async (id: number): Promise<TableEntity | null> => {
+  const getTableById = useCallback(async (id: number): Promise<TableEntity | null> => {
     try {
       const res = await getTableByIdApi(id);
       if (res && res.body) {
@@ -742,14 +756,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       console.warn(`getTableByIdApi failed for ID #${id}, falling back to local memory:`, err);
     }
     return tables.find((t) => t.id === id) || null;
-  };
+  }, [tables]);
 
   /**
    * Lookup table by QR code (GET /restaurant/api/table/qrCode/{qrCode})
    */
-  const findTableByQrCode = async (qrCode: string): Promise<TableDto | null> => {
+  const findTableByQrCode = useCallback(async (qrCode: string): Promise<TableDto | null> => {
+    const cleanCode = (qrCode || '').replace(/^\$/, '').trim();
+    if (!cleanCode) return null;
+
     try {
-      const res = await findTableByQrCodeApi(qrCode);
+      const res = await findTableByQrCodeApi(cleanCode);
       if (res && res.body) {
         const dto = res.body;
         const tableNum = dto.index !== undefined && dto.index !== null ? String(dto.index) : (dto.tableNumber || '1');
@@ -759,16 +776,22 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         };
       }
     } catch (err: any) {
-      console.warn(`findTableByQrCodeApi failed for '${qrCode}', checking local memory:`, err);
+      console.warn(`findTableByQrCodeApi failed for '${cleanCode}', checking local memory:`, err);
     }
 
-    const tbl = tables.find(
-      (t) => t.qrCode === qrCode || String(t.id) === qrCode || t.tableNumber === qrCode || String(t.index) === qrCode
+    const tbl = tablesRef.current.find(
+      (t) =>
+        t.qrCode === cleanCode ||
+        t.qrCode === qrCode ||
+        (t.qrCode && t.qrCode.toLowerCase() === cleanCode.toLowerCase()) ||
+        String(t.id) === cleanCode ||
+        t.tableNumber === cleanCode ||
+        String(t.index) === cleanCode
     );
     if (!tbl) return null;
 
-    const rest = restaurants.find((r) => r.id === tbl.restaurantId);
-    const flr = floors.find((f) => f.id === tbl.floorId);
+    const rest = restaurantsRef.current.find((r) => r.id === tbl.restaurantId);
+    const flr = floorsRef.current.find((f) => f.id === tbl.floorId);
 
     const tableNum = tbl.index !== undefined && tbl.index !== null ? String(tbl.index) : (tbl.tableNumber || '1');
 
@@ -779,7 +802,7 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       floorId: tbl.floorId,
       index: tbl.index ?? (tbl.tableNumber ? parseInt(tbl.tableNumber.replace(/\D/g, ''), 10) || 1 : 1),
       tableNumber: tableNum,
-      qrCode: tbl.qrCode || `QR-${tbl.id}`,
+      qrCode: tbl.qrCode || cleanCode || `QR-${tbl.id}`,
       status: tbl.status,
       createdAt: tbl.createdAt,
       updatedAt: tbl.updatedAt,
@@ -787,17 +810,17 @@ export const RestaurantProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       restaurantName: rest?.name || 'Nhà hàng',
       floorIndex: flr?.index || 1,
     };
-  };
+  }, []);
 
   /**
    * Ephemeral status update helper for client-side optimistic UI
    */
-  const updateTableStatus = (tableId: number, status: TableStatus) => {
+  const updateTableStatus = useCallback((tableId: number, status: TableStatus) => {
     const now = new Date().toISOString();
     setTables((prev) =>
       prev.map((t) => (t.id === tableId ? { ...t, status, updatedAt: now } : t))
     );
-  };
+  }, []);
 
   return (
     <RestaurantContext.Provider

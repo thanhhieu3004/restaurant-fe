@@ -94,8 +94,19 @@ export const navigationConfig: NavGroup[] = [
         id: 'payments_management',
         label: 'Quản lý thanh toán',
         iconName: 'Receipt',
-        tabId: 'payments',
         roles: ['ADMIN', 'WAITER'],
+        subItems: [
+          {
+            id: 'invoices',
+            label: 'Quản lý hóa đơn',
+            roles: ['ADMIN', 'WAITER'],
+          },
+          {
+            id: 'transactions',
+            label: 'Quản lý giao dịch',
+            roles: ['ADMIN', 'WAITER'],
+          },
+        ],
       },
       {
         id: 'kitchen_management',

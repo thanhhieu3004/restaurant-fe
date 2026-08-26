@@ -7,11 +7,8 @@ import {
   Utensils,
   KeyRound,
   Search,
-  Server,
   RefreshCw,
   Trash2,
-  Building2,
-  Clock,
   CheckCircle2,
   XCircle,
   RotateCcw,
@@ -21,13 +18,11 @@ import {
   Phone,
 } from 'lucide-react';
 import { useStaff } from '../../context/StaffContext';
-import { useRestaurant } from '../../context/RestaurantContext';
 import type { Staff, KeycloakRole } from '../../types/staff';
 import { ROLE_META } from '../../types/staff';
 
 import { CreateStaffModal } from './CreateStaffModal';
 import { StaffDetailModal } from './StaffDetailModal';
-import { KeycloakConfigModal } from './KeycloakConfigModal';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { RolePermissionsMatrixModal } from './RolePermissionsMatrixModal';
 
@@ -44,22 +39,17 @@ export const StaffList: React.FC = () => {
     syncKeycloakUsers,
   } = useStaff();
 
-  const { restaurants, refreshRestaurants } = useRestaurant();
   const hasInitializedRef = useRef(false);
 
   useEffect(() => {
     if (!hasInitializedRef.current) {
       hasInitializedRef.current = true;
       syncKeycloakUsers();
-      if (restaurants.length === 0) {
-        refreshRestaurants();
-      }
     }
-  }, [syncKeycloakUsers, refreshRestaurants, restaurants.length]);
+  }, [syncKeycloakUsers]);
 
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
   const [selectedStaffForDetail, setSelectedStaffForDetail] = useState<Staff | null>(null);
   const [selectedStaffForResetPwd, setSelectedStaffForResetPwd] = useState<Staff | null>(null);
@@ -67,7 +57,6 @@ export const StaffList: React.FC = () => {
   // Filters state
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('ALL');
-  const [branchFilter, setBranchFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -84,16 +73,13 @@ export const StaffList: React.FC = () => {
     // Role filter
     const matchRole = roleFilter === 'ALL' || s.role === roleFilter;
 
-    // Branch filter
-    const matchBranch = branchFilter === 'ALL' || s.restaurantId === Number(branchFilter);
-
     // Status filter
     const matchStatus =
       statusFilter === 'ALL' ||
       (statusFilter === 'ACTIVE' && s.enabled) ||
       (statusFilter === 'DISABLED' && !s.enabled);
 
-    return matchSearch && matchRole && matchBranch && matchStatus;
+    return matchSearch && matchRole && matchStatus;
   });
 
   // Counters
@@ -139,15 +125,6 @@ export const StaffList: React.FC = () => {
           >
             <ShieldCheck className="w-4 h-4 text-purple-600" />
             <span>Bảng Phân Quyền Roles</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsConfigOpen(true)}
-            className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 font-bold text-xs transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <Server className="w-4 h-4 text-blue-600" />
-            <span>Cấu hình Keycloak</span>
           </button>
 
           <button
@@ -276,20 +253,6 @@ export const StaffList: React.FC = () => {
               <option value="WAITER">WAITER - Nhân viên Phục vụ</option>
             </select>
 
-            {/* Filter Branch */}
-            <select
-              value={branchFilter}
-              onChange={(e) => setBranchFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white text-slate-700 outline-none cursor-pointer"
-            >
-              <option value="ALL">Tất cả Cơ sở</option>
-              {restaurants.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-
             {/* Filter Status */}
             <select
               value={statusFilter}
@@ -302,13 +265,12 @@ export const StaffList: React.FC = () => {
             </select>
 
             {/* Reset Filter or Reset Data */}
-            {(searchQuery || roleFilter !== 'ALL' || branchFilter !== 'ALL' || statusFilter !== 'ALL') && (
+            {(searchQuery || roleFilter !== 'ALL' || statusFilter !== 'ALL') && (
               <button
                 type="button"
                 onClick={() => {
                   setSearchQuery('');
                   setRoleFilter('ALL');
-                  setBranchFilter('ALL');
                   setStatusFilter('ALL');
                 }}
                 className="px-3 py-2 rounded-xl border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-50 transition-colors cursor-pointer"
@@ -354,7 +316,6 @@ export const StaffList: React.FC = () => {
               <tr>
                 <th className="py-3.5 px-4">Nhân viên & Keycloak User</th>
                 <th className="py-3.5 px-4">Keycloak Role</th>
-                <th className="py-3.5 px-4">Cơ sở & Ca làm việc</th>
                 <th className="py-3.5 px-4">Liên hệ</th>
                 <th className="py-3.5 px-4 text-center">Trạng thái Keycloak</th>
                 <th className="py-3.5 px-4 text-right">Thao tác</th>
@@ -364,7 +325,7 @@ export const StaffList: React.FC = () => {
             <tbody className="divide-y divide-slate-100 font-medium">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td colSpan={5} className="py-12 text-center text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 text-blue-600 animate-spin" />
                       <p className="font-bold text-slate-700">Đang tải dữ liệu từ Identity API Gateway...</p>
@@ -373,7 +334,7 @@ export const StaffList: React.FC = () => {
                 </tr>
               ) : filteredStaffs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td colSpan={5} className="py-12 text-center text-slate-500">
                     <div className="max-w-xs mx-auto space-y-2">
                       <Users className="w-8 h-8 text-slate-300 mx-auto" />
                       <p className="font-bold text-slate-800">Không tìm thấy nhân viên phù hợp</p>
@@ -434,20 +395,6 @@ export const StaffList: React.FC = () => {
                             <option value="KITCHEN">KITCHEN</option>
                             <option value="WAITER">WAITER</option>
                           </select>
-                        </div>
-                      </td>
-
-                      {/* Restaurant Branch & Shift */}
-                      <td className="py-3.5 px-4">
-                        <div className="space-y-0.5">
-                          <p className="font-bold text-slate-800 flex items-center gap-1">
-                            <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{staff.restaurantName}</span>
-                          </p>
-                          <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-amber-500" />
-                            <span>{staff.shift}</span>
-                          </p>
                         </div>
                       </td>
 
@@ -551,7 +498,7 @@ export const StaffList: React.FC = () => {
       <CreateStaffModal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} />
 
       <StaffDetailModal
-        staff={selectedStaffForDetail}
+        staff={staffs.find((s) => s.id === selectedStaffForDetail?.id) || selectedStaffForDetail}
         isOpen={!!selectedStaffForDetail}
         onClose={() => setSelectedStaffForDetail(null)}
         onOpenResetPasswordModal={(st) => {
@@ -560,10 +507,8 @@ export const StaffList: React.FC = () => {
         }}
       />
 
-      <KeycloakConfigModal isOpen={isConfigOpen} onClose={() => setIsConfigOpen(false)} />
-
       <ResetPasswordModal
-        staff={selectedStaffForResetPwd}
+        staff={staffs.find((s) => s.id === selectedStaffForResetPwd?.id) || selectedStaffForResetPwd}
         isOpen={!!selectedStaffForResetPwd}
         onClose={() => setSelectedStaffForResetPwd(null)}
       />

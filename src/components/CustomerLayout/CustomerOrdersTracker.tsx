@@ -36,39 +36,50 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
   const [isLoadingApi, setIsLoadingApi] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
+  const tableId = selectedTable?.table.id;
+  const floorId = selectedTable?.floor.id;
+  const restaurantId = selectedTable?.restaurant.id;
+
+  const lastFetchedOrdersKeyRef = React.useRef<string | null>(null);
+
   // Workflow:
-  // Use tableId, floorId, restaurantId directly from selectedTable (already fetched upon customer route entry)
+  // Use tableId, floorId, restaurantId directly from selectedTable
   // to GET /api/order/table?tableId=...&floorId=...&restaurantId=...
-  const loadOrdersFromApi = useCallback(async () => {
+  const loadOrdersFromApi = useCallback(async (force = false) => {
+    if (!tableId && !qrCodeParam) return;
+
+    const queryKey = `${tableId || ''}_${floorId || ''}_${restaurantId || ''}_${qrCodeParam || ''}`;
+    if (!force && lastFetchedOrdersKeyRef.current === queryKey) {
+      return;
+    }
+
+    lastFetchedOrdersKeyRef.current = queryKey;
     setIsLoadingApi(true);
     setApiError(null);
 
     try {
-      let tableId: number;
-      let floorId: number;
-      let restaurantId: number;
+      let targetTableId = tableId;
+      let targetFloorId = floorId;
+      let targetRestaurantId = restaurantId;
 
-      if (selectedTable) {
-        // Reuse table info already loaded in CustomerLayout (no duplicate API call to /restaurant/api/table/qrCode/)
-        tableId = selectedTable.table.id;
-        floorId = selectedTable.floor.id;
-        restaurantId = selectedTable.restaurant.id;
-      } else if (qrCodeParam) {
+      if (!targetTableId && qrCodeParam) {
         // Fallback only if selectedTable is not available yet
         const tableData = await findTableByQrCode(qrCodeParam);
         if (!tableData) {
           throw new Error(`Không tìm thấy thông tin bàn cho mã QR '${qrCodeParam}'`);
         }
         setFetchedTableInfo(tableData);
-        tableId = tableData.id;
-        floorId = tableData.floorId;
-        restaurantId = tableData.restaurantId;
-      } else {
-        throw new Error('Chưa có thông tin bàn để tải danh sách đơn món');
+        targetTableId = tableData.id;
+        targetFloorId = tableData.floorId;
+        targetRestaurantId = tableData.restaurantId;
       }
 
-      const ordersData = await fetchOrdersByTable(tableId, floorId, restaurantId);
-      setApiOrders(ordersData);
+      if (!targetTableId) {
+        return;
+      }
+
+      const ordersData = await fetchOrdersByTable(targetTableId, targetFloorId, targetRestaurantId);
+      setApiOrders(ordersData || []);
     } catch (err) {
       console.error('Error fetching order data:', err);
       setApiError(
@@ -79,7 +90,7 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
     } finally {
       setIsLoadingApi(false);
     }
-  }, [qrCodeParam, selectedTable, findTableByQrCode]);
+  }, [tableId, floorId, restaurantId, qrCodeParam, findTableByQrCode]);
 
   // Request API when component renders or target table/qr changes
   useEffect(() => {
@@ -201,13 +212,16 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
     }
   };
 
-  // Grand total calculation for API orders
+  // Grand total calculation for API orders (only including food item details with status COOKED)
   const apiGrandTotal = apiOrders.reduce((sum, order) => {
-    const orderSum = (order.orderDetailDtos || []).reduce(
-      (itemSum, item) => itemSum + item.currentPrice * item.quantity,
-      0
-    );
-    return sum + orderSum;
+    const orderItems = order.orderDetailDtos || [];
+    const cookedSum = orderItems.reduce((itemSum, item) => {
+      const isCooked =
+        item.status?.toUpperCase() === 'COOKED' ||
+        (!item.status && order.status?.toUpperCase() === 'COOKED');
+      return isCooked ? itemSum + item.currentPrice * item.quantity : itemSum;
+    }, 0);
+    return sum + cookedSum;
   }, 0);
 
   return (
@@ -230,7 +244,7 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
         <div className="flex items-center gap-2.5 w-full sm:w-auto">
           <button
             type="button"
-            onClick={loadOrdersFromApi}
+            onClick={() => loadOrdersFromApi(true)}
             disabled={isLoadingApi}
             className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-95 disabled:opacity-60"
             title="Làm mới danh sách từ máy chủ"
@@ -322,10 +336,12 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
                 const statusConfig = getOrderStatusBadge(order.status);
                 const StatusIcon = statusConfig.icon;
                 const orderItems = order.orderDetailDtos || [];
-                const orderTotal = orderItems.reduce(
-                  (sum, item) => sum + item.currentPrice * item.quantity,
-                  0
-                );
+                const cookedOrderTotal = orderItems.reduce((sum, item) => {
+                  const isCooked =
+                    item.status?.toUpperCase() === 'COOKED' ||
+                    (!item.status && order.status?.toUpperCase() === 'COOKED');
+                  return isCooked ? sum + item.currentPrice * item.quantity : sum;
+                }, 0);
 
                 return (
                   <div
@@ -416,16 +432,18 @@ export const CustomerOrdersTracker: React.FC<CustomerOrdersTrackerProps> = ({
                       </div>
                     </div>
 
-                    {/* Footer Subtotal */}
-                    <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-800">
-                      <span className="flex items-center gap-1.5 text-slate-600">
-                        <Receipt className="w-4 h-4 text-blue-600" />
-                        <span>Tổng tiền đơn này:</span>
-                      </span>
-                      <span className="text-base font-extrabold text-blue-600">
-                        {formatVND(orderTotal)}
-                      </span>
-                    </div>
+                    {/* Footer Subtotal - Chỉ hiển thị cho những đơn có chi tiết đơn hàng trạng thái COOKED */}
+                    {cookedOrderTotal > 0 && (
+                      <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-slate-800">
+                        <span className="flex items-center gap-1.5 text-slate-600">
+                          <Receipt className="w-4 h-4 text-blue-600" />
+                          <span>Tổng tiền đơn này:</span>
+                        </span>
+                        <span className="text-base font-extrabold text-blue-600">
+                          {formatVND(cookedOrderTotal)}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })}

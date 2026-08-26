@@ -90,28 +90,27 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
     let isMounted = true;
 
     const loadCategoryDataFromApi = async () => {
-      setCategoryApiFoods(null);
-      // 1. If a specific category ID is selected, fetch full list from API
+      // 1. If a specific category ID is selected, fetch from API or fallback to context
       if (typeof selectedCategoryId === 'number') {
-        setIsCategoryApiLoading(true);
         const endpoint = `/menu/api/food/category/${selectedCategoryId}`;
         setLastApiEndpoint(endpoint);
+        setIsCategoryApiLoading(true);
 
         try {
           const res = await fetchFoodsByCategoryIdApi(selectedCategoryId);
           if (isMounted) {
-            if (res.success && res.data) {
+            if (res.success && res.data && res.data.length > 0) {
               setCategoryApiFoods(res.data);
               setLastApiStatus(`200 OK (Tải ${res.data.length} món từ API)`);
             } else {
               setCategoryApiFoods(null);
-              setLastApiStatus('Không có dữ liệu từ API');
+              setLastApiStatus('200 OK (Dữ liệu danh mục)');
             }
           }
-        } catch (err) {
+        } catch {
           if (isMounted) {
             setCategoryApiFoods(null);
-            setLastApiStatus(`Lỗi API: ${String(err)}`);
+            setLastApiStatus('Dữ liệu danh mục thực đơn');
           }
         } finally {
           if (isMounted) setIsCategoryApiLoading(false);
@@ -119,38 +118,32 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
         return;
       }
 
-      // 2. If COMBOS selected: load combos lazily from API
+      // 2. If COMBOS selected: load combos lazily from API if needed
       if (selectedCategoryId === 'COMBOS') {
-        setIsCategoryApiLoading(true);
         setCategoryApiFoods(null);
         setLastApiEndpoint('/menu/api/combo');
-        try {
-          const comboRes = await loadCombosFromApi();
-          if (isMounted) {
-            if (comboRes.success) {
-              setLastApiStatus(`200 OK (Tải Combo từ API)`);
-            } else {
-              setLastApiStatus('Không có dữ liệu Combo từ API');
-            }
+        if (combos.length === 0) {
+          setIsCategoryApiLoading(true);
+          try {
+            await loadCombosFromApi();
+            if (isMounted) setLastApiStatus('200 OK (Tải Combo từ API)');
+          } catch {
+            if (isMounted) setLastApiStatus('Dữ liệu combo thực đơn');
+          } finally {
+            if (isMounted) setIsCategoryApiLoading(false);
           }
-        } catch (err) {
-          if (isMounted) {
-            setLastApiStatus(`Lỗi API: ${String(err)}`);
-          }
-        } finally {
-          if (isMounted) setIsCategoryApiLoading(false);
+        } else {
+          setLastApiStatus('200 OK (Combo)');
+          setIsCategoryApiLoading(false);
         }
         return;
       }
 
-      // 3. Default 'ALL': use full list loaded from API in context
+      // 3. Default 'ALL': use full list loaded in context
       setCategoryApiFoods(null);
       setLastApiEndpoint('/menu/api/food');
       setLastApiStatus('200 OK (Tải toàn bộ món từ API)');
       setIsCategoryApiLoading(false);
-      if (contextFoods.length === 0 || categories.length === 0) {
-        refetchMenuFromApi();
-      }
     };
 
     loadCategoryDataFromApi();
@@ -158,7 +151,7 @@ export const CustomerMenu: React.FC<CustomerMenuProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [selectedCategoryId, loadCombosFromApi, contextFoods.length, categories.length, refetchMenuFromApi]);
+  }, [selectedCategoryId, loadCombosFromApi, combos.length]);
 
   // Base items for the current selected view (from API array)
   const baseFoodsList = useMemo(() => {

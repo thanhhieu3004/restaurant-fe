@@ -58,7 +58,7 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
   const [floorId, setFloorId] = useState<number>(0);
   const [tableId, setTableId] = useState<number>(0);
 
-  // Date and Time
+  // Date and Time Helpers
   const getTodayString = () => {
     const d = new Date();
     const year = d.getFullYear();
@@ -67,8 +67,37 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
     return `${year}-${month}-${day}`;
   };
 
-  const [date, setDate] = useState<string>(getTodayString());
-  const [time, setTime] = useState<string>('18:30');
+  const getCurrentTimeString = () => {
+    const d = new Date();
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    return `${hours}:${minutes}`;
+  };
+
+  const getDefaultFutureDateTime = () => {
+    const d = new Date();
+    d.setMinutes(d.getMinutes() + 30);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    return {
+      dateStr: `${year}-${month}-${day}`,
+      timeStr: `${hours}:${minutes}`,
+    };
+  };
+
+  const isTimeSlotInPast = (slot: string) => {
+    if (date !== getTodayString()) return false;
+    const now = new Date();
+    const [hours, minutes] = slot.split(':').map(Number);
+    const slotDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0, 0);
+    return slotDate.getTime() <= now.getTime();
+  };
+
+  const [date, setDate] = useState<string>(() => getDefaultFutureDateTime().dateStr);
+  const [time, setTime] = useState<string>(() => getDefaultFutureDateTime().timeStr);
   const [numberOfGuests, setNumberOfGuests] = useState<number>(2);
   const [note, setNote] = useState('');
 
@@ -99,6 +128,10 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
       setIsSuccess(false);
       setSubmitError(null);
       setFormErrors({});
+
+      const { dateStr, timeStr } = getDefaultFutureDateTime();
+      setDate(dateStr);
+      setTime(timeStr);
 
       const initialResId = selectedRestaurantId || (restaurants[0]?.id ?? 1);
       setRestaurantId(initialResId);
@@ -186,7 +219,7 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
     }
   }, [date, time]);
 
-  // STEP 3: Lọc danh sách bàn theo RULE RESERVATION, RULE EMPTY, RULE RESERVED, RULE OCCUPIED, RULE DIRTY, RULE BLOCKED
+  // STEP 3: Lọc danh sách bàn theo RULE RESERVATION, RULE EMPTY, RULE MAX_PERSON, RULE RESERVED, RULE OCCUPIED, RULE DIRTY, RULE BLOCKED
   const { availableTables } = useMemo(() => {
     // Determine the base list of tables for this floor
     const baseTables = floorTables.length > 0
@@ -195,9 +228,9 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
           (t) => (t.restaurantId === restaurantId || !t.restaurantId) && t.floorId === floorId
         );
 
-    // Apply strict conflict & status rules
-    return filterAvailableTables(baseTables, floorReservations, selectedCheckinMs, Date.now());
-  }, [floorTables, contextTables, restaurantId, floorId, floorReservations, selectedCheckinMs]);
+    // Apply strict conflict & status rules, AND filter by maxPerson >= numberOfGuests
+    return filterAvailableTables(baseTables, floorReservations, selectedCheckinMs, Date.now(), numberOfGuests);
+  }, [floorTables, contextTables, restaurantId, floorId, floorReservations, selectedCheckinMs, numberOfGuests]);
 
   // Total available tables count across floors for preview
   const floorAvailableCountMap = useMemo(() => {
@@ -211,14 +244,14 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
 
       const count = tablesOnFloor.filter((t) => {
         const tableResList = fl.id === floorId ? (reservationsByTable.get(t.id) || []) : [];
-        const res = filterAvailableTables([t], tableResList, selectedCheckinMs, Date.now());
+        const res = filterAvailableTables([t], tableResList, selectedCheckinMs, Date.now(), numberOfGuests);
         return res.availableTables.length > 0;
       }).length;
 
       map.set(fl.id, count);
     });
     return map;
-  }, [displayFloors, floorTables, contextTables, restaurantId, floorId, floorReservations, selectedCheckinMs]);
+  }, [displayFloors, floorTables, contextTables, restaurantId, floorId, floorReservations, selectedCheckinMs, numberOfGuests]);
 
   // Auto-select table if current tableId is not in availableTables
   useEffect(() => {
@@ -276,6 +309,17 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
       errs.time = 'Vui lòng chọn giờ check-in';
     }
 
+    if (date && time) {
+      const [year, month, day] = date.split('-').map(Number);
+      const [hours, minutes] = time.split(':').map(Number);
+      const selectedMs = new Date(year, month - 1, day, hours, minutes, 0, 0).getTime();
+      const nowMs = Date.now();
+
+      if (selectedMs <= nowMs) {
+        errs.time = 'Giờ check-in phải ở trong tương lai (sau thời điểm hiện tại)';
+      }
+    }
+
     if (!numberOfGuests || numberOfGuests < 1) {
       errs.numberOfGuests = 'Số khách tối thiểu là 1';
     }
@@ -298,6 +342,10 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
       const [year, month, day] = date.split('-').map(Number);
       const [hours, minutes] = time.split(':').map(Number);
       const checkinDate = new Date(year, month - 1, day, hours, minutes, 0);
+      if (checkinDate.getTime() <= Date.now()) {
+        setSubmitError('Giờ check-in phải ở trong tương lai. Vui lòng chọn lại thời gian check-in.');
+        return;
+      }
       checkinIso = checkinDate.toISOString();
     } catch {
       setSubmitError('Thời gian check-in không hợp lệ');
@@ -326,12 +374,22 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
       refreshFloors();
 
       // Record summary for success screen
+      const formattedTableName = currentTable
+        ? currentTable.index !== undefined
+          ? `Bàn ${currentTable.index}`
+          : currentTable.tableNumber
+          ? currentTable.tableNumber.toLowerCase().startsWith('bàn')
+            ? currentTable.tableNumber
+            : `Bàn ${currentTable.tableNumber}`
+          : `Bàn ${currentTable.id}`
+        : `Bàn ${tableId}`;
+
       setCreatedSummary({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         restaurantName: currentRestaurant?.name || `Nhà hàng ID #${restaurantId}`,
         floorName: currentFloor?.name || `Tầng ${currentFloor?.index || floorId}`,
-        tableNumber: currentTable?.tableNumber || `Bàn #${tableId}`,
+        tableNumber: formattedTableName,
         checkin: `${time} - ${date.split('-').reverse().join('/')}`,
         numberOfGuests: Number(numberOfGuests),
         note: note.trim() || undefined,
@@ -351,6 +409,9 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
     setCustomerPhone('');
     setNote('');
     setNumberOfGuests(2);
+    const { dateStr, timeStr } = getDefaultFutureDateTime();
+    setDate(dateStr);
+    setTime(timeStr);
     setIsSuccess(false);
     setSubmitError(null);
     setFormErrors({});
@@ -653,10 +714,22 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
                       type="date"
                       min={getTodayString()}
                       value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                      onChange={(e) => {
+                        setDate(e.target.value);
+                        if (formErrors.date || formErrors.time) {
+                          setFormErrors((prev) => ({ ...prev, date: '', time: '' }));
+                        }
+                      }}
+                      className={`w-full pl-9 pr-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:bg-white transition-all ${
+                        formErrors.date
+                          ? 'border-rose-400 focus:ring-rose-500/20'
+                          : 'border-slate-300 focus:ring-blue-500/20 focus:border-blue-500'
+                      }`}
                     />
                   </div>
+                  {formErrors.date && (
+                    <p className="text-[11px] text-rose-600 mt-1 font-medium">{formErrors.date}</p>
+                  )}
                 </div>
 
                 {/* Time */}
@@ -668,11 +741,24 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
                     <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="time"
+                      min={date === getTodayString() ? getCurrentTimeString() : undefined}
                       value={time}
-                      onChange={(e) => setTime(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-mono"
+                      onChange={(e) => {
+                        setTime(e.target.value);
+                        if (formErrors.time || formErrors.date) {
+                          setFormErrors((prev) => ({ ...prev, time: '', date: '' }));
+                        }
+                      }}
+                      className={`w-full pl-9 pr-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:bg-white transition-all font-mono ${
+                        formErrors.time
+                          ? 'border-rose-400 focus:ring-rose-500/20'
+                          : 'border-slate-300 focus:ring-blue-500/20 focus:border-blue-500'
+                      }`}
                     />
                   </div>
+                  {formErrors.time && (
+                    <p className="text-[11px] text-rose-600 mt-1 font-medium">{formErrors.time}</p>
+                  )}
                 </div>
 
                 {/* Number of Guests */}
@@ -710,20 +796,32 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
               {/* Quick Time Presets */}
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[11px] text-slate-400 font-semibold">Khung giờ phổ biến:</span>
-                {quickTimeSlots.map((slot) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => setTime(slot)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer ${
-                      time === slot
-                        ? 'bg-blue-600 text-white shadow-2xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {slot}
-                  </button>
-                ))}
+                {quickTimeSlots.map((slot) => {
+                  const isPast = isTimeSlotInPast(slot);
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      disabled={isPast}
+                      onClick={() => {
+                        setTime(slot);
+                        if (formErrors.time || formErrors.date) {
+                          setFormErrors((prev) => ({ ...prev, time: '', date: '' }));
+                        }
+                      }}
+                      title={isPast ? 'Khung giờ này đã qua trong ngày hôm nay' : `Chọn khung giờ ${slot}`}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold transition-colors ${
+                        isPast
+                          ? 'bg-slate-100 text-slate-300 cursor-not-allowed line-through'
+                          : time === slot
+                          ? 'bg-blue-600 text-white shadow-2xs cursor-pointer'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer'
+                      }`}
+                    >
+                      {slot}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -746,7 +844,7 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
               <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
                 <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                 <span>
-                  Hệ thống tự động loại bỏ các bàn có lịch đặt CONFIRMED trong khoảng <strong>±3 tiếng</strong> quanh giờ check-in ({time}), bàn đang dùng (OCCUPIED &lt; 3h), bàn chưa dọn (DIRTY &lt; 1h), hoặc bàn bị khóa.
+                  Hệ thống chỉ hiển thị bàn <strong>Trống (EMPTY)</strong> có sức chứa <strong>maxPerson ≥ {numberOfGuests} khách</strong> và tự động loại bỏ các bàn bị trùng lịch đặt <strong>CONFIRMED (trong khoảng ±3 tiếng)</strong> quanh giờ check-in ({time}), bàn đang dùng, chưa dọn hoặc bị khóa.
                 </span>
               </div>
 
@@ -760,15 +858,20 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
                 ) : availableTables.length === 0 ? (
                   <div className="p-5 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 text-center text-xs space-y-1">
                     <Utensils className="w-6 h-6 text-amber-500 mx-auto mb-1" />
-                    <p className="font-bold text-slate-800">Không có bàn nào khả dụng tại khung giờ này</p>
+                    <p className="font-bold text-slate-800">Không có bàn nào đủ sức chứa ({numberOfGuests} khách) hoặc khả dụng tại khung giờ này</p>
                     <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
-                      Tất cả bàn trên lầu này đã bị trùng lịch đặt (trong khoảng ±3 tiếng), đang có khách hoặc đang tạm khóa. Vui lòng chọn khung giờ khác hoặc đổi lầu/nhà hàng.
+                      Không tìm thấy bàn trống nào có maxPerson ≥ {numberOfGuests} trên lầu này hoặc tất cả bàn đã bị trùng lịch đặt. Vui lòng giảm số lượng khách, chọn lầu khác hoặc đổi khung giờ.
                     </p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 max-h-52 overflow-y-auto p-2 bg-slate-50 rounded-xl border border-slate-200">
                     {availableTables.map((tbl) => {
                       const isSelected = tableId === tbl.id;
+                      const displayNum = tbl.index !== undefined
+                        ? `Bàn ${tbl.index}`
+                        : tbl.tableNumber
+                        ? (tbl.tableNumber.toLowerCase().startsWith('bàn') ? tbl.tableNumber : `Bàn ${tbl.tableNumber}`)
+                        : `Bàn ${tbl.id}`;
 
                       return (
                         <button
@@ -782,7 +885,7 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
                           }`}
                         >
                           <span className={`text-xs font-black tracking-tight ${isSelected ? 'text-white' : 'text-slate-900'}`}>
-                            {tbl.tableNumber}
+                            {displayNum}
                           </span>
 
                           <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold ${
@@ -811,7 +914,7 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
                       <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
                         <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
                         <span>
-                          <strong>Lưu ý sức chứa:</strong> Bàn {currentTable.tableNumber} có sức chứa tối đa {currentTable.maxPerson} người. Bạn đang đặt cho {numberOfGuests} khách.
+                          <strong>Lưu ý sức chứa:</strong> {currentTable.index !== undefined ? `Bàn ${currentTable.index}` : (currentTable.tableNumber ? (currentTable.tableNumber.toLowerCase().startsWith('bàn') ? currentTable.tableNumber : `Bàn ${currentTable.tableNumber}`) : `Bàn ${currentTable.id}`)} có sức chứa tối đa {currentTable.maxPerson} người. Bạn đang đặt cho {numberOfGuests} khách.
                         </span>
                       </div>
                     )}
@@ -846,8 +949,16 @@ export const CreateReservationModal: React.FC<CreateReservationModalProps> = ({
               </div>
               <div className="text-blue-800 flex items-center justify-between text-[11px]">
                 <span>
-                  {currentRestaurant?.name || 'Nhà hàng'} • {currentFloor?.name || `Lầu ${floorId}`} • Bàn{' '}
-                  {currentTable?.tableNumber || tableId || 'Chưa chọn'}
+                  {currentRestaurant?.name || 'Nhà hàng'} • {currentFloor?.name || `Lầu ${floorId}`} • {' '}
+                  {currentTable
+                    ? currentTable.index !== undefined
+                      ? `Bàn ${currentTable.index}`
+                      : currentTable.tableNumber
+                      ? currentTable.tableNumber.toLowerCase().startsWith('bàn')
+                        ? currentTable.tableNumber
+                        : `Bàn ${currentTable.tableNumber}`
+                      : `Bàn ${currentTable.id}`
+                    : tableId ? `Bàn ${tableId}` : 'Chưa chọn bàn'}
                 </span>
                 <span className="font-mono font-bold">
                   {time} ({date.split('-').reverse().join('/')})

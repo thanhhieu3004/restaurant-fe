@@ -2,8 +2,6 @@ import React, { useState } from 'react';
 import {
   X,
   KeyRound,
-  Lock,
-  Mail,
   Eye,
   EyeOff,
   CheckCircle2,
@@ -25,7 +23,6 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
 }) => {
   const { resetPassword } = useStaff();
 
-  const [mode, setMode] = useState<'email' | 'direct'>('email');
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
@@ -38,12 +35,12 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
     e.preventDefault();
     setFeedback(null);
 
-    if (mode === 'direct' && (!newPassword || newPassword.length < 6)) {
+    if (!newPassword || newPassword.length < 6) {
       setFeedback({ type: 'error', message: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
       return;
     }
 
-    const res = await resetPassword(staff.id, mode === 'direct' ? newPassword : undefined, mode === 'email');
+    const res = await resetPassword(staff.id, newPassword, false);
 
     if (res.success) {
       setFeedback({ type: 'success', message: res.message });
@@ -100,67 +97,28 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
             </div>
           )}
 
-          {/* Mode Selector */}
-          <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setMode('email')}
-              className={`py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                mode === 'email'
-                  ? 'bg-white text-blue-700 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Mail className="w-3.5 h-3.5" />
-              <span>Gửi Mail Keycloak</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMode('direct')}
-              className={`py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                mode === 'direct'
-                  ? 'bg-white text-blue-700 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Đặt Trực Tiếp</span>
-            </button>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              Mật khẩu mới trực tiếp
+            </label>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                placeholder="Nhập mật khẩu mới (tối thiểu 6 ký tự)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
-
-          {mode === 'email' ? (
-            <div className="bg-blue-50/80 p-4 rounded-xl border border-blue-200 space-y-2 text-xs text-blue-900">
-              <p className="font-bold">Gửi Email hành động UPDATE_PASSWORD:</p>
-              <p className="text-blue-700 leading-relaxed">
-                Keycloak sẽ tự động gửi một email chứa liên kết an toàn tới địa chỉ{' '}
-                <strong className="underline">{staff.email}</strong>. Nhân viên nhấp vào liên kết để tự đổi mật khẩu mới.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">
-                Mật khẩu mới trực tiếp
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  placeholder="Nhập mật khẩu mới (tối thiểu 6 ký tự)"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
             <button
@@ -174,7 +132,7 @@ export const ResetPasswordModal: React.FC<ResetPasswordModalProps> = ({
               type="submit"
               className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-all cursor-pointer shadow-sm"
             >
-              {mode === 'email' ? 'Xác nhận Gửi Mail' : 'Cập nhật Mật khẩu'}
+              Cập nhật Mật khẩu
             </button>
           </div>
         </form>

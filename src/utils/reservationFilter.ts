@@ -11,76 +11,58 @@ export interface TableAvailabilityResult {
 }
 
 /**
- * Evaluates whether a table can be reserved at selectedCheckinTime according to the business rules:
+ * Evaluates whether a table can be reserved at selectedCheckinMs according to the business rules:
  *
- * 1. RULE BLOCKED:
- *    If table.status = BLOCKED -> cannot be selected.
+ * 1. Bàn hiện tại phải có trạng thái là 'EMPTY' (hoặc 'empty').
+ *    Loại bỏ bàn đang dùng (OCCUPIED), bàn chưa dọn (DIRTY), bàn bị khóa (BLOCKED) hoặc bàn đã giữ chỗ (RESERVED).
  *
- * 2. RULE OCCUPIED:
- *    If table.status = OCCUPIED:
- *    blockedUntil = now + 3 hours
- *    If selectedCheckinTime < blockedUntil -> cannot be selected.
- *    If selectedCheckinTime >= blockedUntil -> continue checking reservation rules.
- *
- * 3. RULE DIRTY:
- *    If table.status = DIRTY:
- *    blockedUntil = now + 1 hour
- *    If selectedCheckinTime < blockedUntil -> cannot be selected.
- *    If selectedCheckinTime >= blockedUntil -> continue checking reservation rules.
- *
- * 4. RULE RESERVATION / RULE EMPTY / RULE RESERVED:
- *    - All reservations for this table must be checked.
- *    - For each reservation:
- *      blockedFrom = reservation.checkinTime - 3 hours
- *      blockedUntil = reservation.checkinTime + 3 hours
- *    - If selectedCheckinTime >= blockedFrom AND selectedCheckinTime < blockedUntil:
- *      Conflict detected -> cannot be selected.
+ * 2. Loại bỏ các bàn có lịch đặt CONFIRMED trong khoảng ±3 tiếng quanh giờ check-in.
+ *    Nghĩa là: |selectedCheckinMs - reservationCheckinMs| <= 3 tiếng
  */
 export function checkTableAvailability(
   table: TableEntity,
   tableReservations: ReserveEntity[],
   selectedCheckinMs: number,
-  nowMs: number = Date.now()
+  _nowMs: number = Date.now(),
+  numberOfGuests?: number
 ): TableAvailabilityResult {
-  // RULE BLOCKED: Nếu table.status = BLOCKED → không cho chọn.
-  if (table.status === 'BLOCKED') {
+  const statusUpper = (table.status || '').toUpperCase();
+
+  // RULE 1: Bàn hiện tại phải có trạng thái là EMPTY
+  if (statusUpper !== 'EMPTY') {
+    let reason = `Bàn không ở trạng thái trống (Trạng thái hiện tại: ${table.status})`;
+    if (statusUpper === 'OCCUPIED') {
+      reason = 'Bàn đang sử dụng (OCCUPIED)';
+    } else if (statusUpper === 'DIRTY') {
+      reason = 'Bàn chưa dọn dẹp (DIRTY)';
+    } else if (statusUpper === 'BLOCKED') {
+      reason = 'Bàn bị khóa (BLOCKED)';
+    } else if (statusUpper === 'RESERVED') {
+      reason = 'Bàn đã giữ chỗ (RESERVED)';
+    }
+
     return {
       isAvailable: false,
-      reason: 'Bàn đang tạm khóa phục vụ (BLOCKED)',
+      reason,
     };
   }
 
-  // RULE OCCUPIED: Nếu table.status = OCCUPIED: blockedUntil = now + 3 hours
-  if (table.status === 'OCCUPIED') {
-    const blockedUntil = nowMs + THREE_HOURS_MS;
-    if (selectedCheckinMs < blockedUntil) {
-      const untilDate = new Date(blockedUntil);
-      const timeStr = untilDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  // RULE 2: Bàn phải có sức chứa (maxPerson) lớn hơn hoặc bằng số lượng khách đang chọn
+  if (numberOfGuests !== undefined && numberOfGuests > 0) {
+    const tableMaxPerson = table.maxPerson ?? 4;
+    if (tableMaxPerson < numberOfGuests) {
       return {
         isAvailable: false,
-        reason: `Bàn đang có khách ngồi (OCCUPIED). Chỉ khả dụng sau ${timeStr} (sau 3 tiếng).`,
+        reason: `Sức chứa của bàn (${tableMaxPerson} chỗ) không đủ cho ${numberOfGuests} khách`,
       };
     }
   }
 
-  // RULE DIRTY: Nếu table.status = DIRTY: blockedUntil = now + 1 hour
-  if (table.status === 'DIRTY') {
-    const blockedUntil = nowMs + ONE_HOUR_MS;
-    if (selectedCheckinMs < blockedUntil) {
-      const untilDate = new Date(blockedUntil);
-      const timeStr = untilDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-      return {
-        isAvailable: false,
-        reason: `Bàn chưa dọn dẹp (DIRTY). Chỉ khả dụng sau ${timeStr} (sau 1 tiếng).`,
-      };
-    }
-  }
-
-  // RULE RESERVATION (Áp dụng cho mọi trạng thái bàn bao gồm EMPTY & RESERVED):
-  // Một bàn có thể có nhiều reservation, phải kiểm tra TẤT CẢ reservation của từng bàn.
+  // RULE 3: Loại bỏ các bàn có lịch đặt CONFIRMED trong khoảng ±3 tiếng quanh giờ check-in
   for (const res of tableReservations) {
-    // Chỉ xét các reservation hợp lệ (CONFIRMED hoặc chưa hoàn tất)
-    if (res.status && res.status !== 'CONFIRMED') {
+    // Chỉ kiểm tra các lịch đặt CONFIRMED
+    const resStatusUpper = (res.status || '').toUpperCase();
+    if (resStatusUpper !== 'CONFIRMED') {
       continue;
     }
 
@@ -91,20 +73,24 @@ export function checkTableAvailability(
     const blockedFrom = resCheckinMs - THREE_HOURS_MS;
     const blockedUntil = resCheckinMs + THREE_HOURS_MS;
 
-    // Nếu: selectedCheckinTime >= blockedFrom AND selectedCheckinTime < blockedUntil → conflict
-    if (selectedCheckinMs >= blockedFrom && selectedCheckinMs < blockedUntil) {
-      const fromStr = new Date(blockedFrom).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-      const untilStr = new Date(blockedUntil).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-      const resTimeStr = new Date(resCheckinMs).toLocaleTimeString('vi-VN', {
+    // selectedCheckinMs nằm trong khoảng ±3 tiếng quanh giờ check-in của reservation
+    if (selectedCheckinMs >= blockedFrom && selectedCheckinMs <= blockedUntil) {
+      const resTime = new Date(resCheckinMs);
+      const resTimeStr = resTime.toLocaleTimeString('vi-VN', {
         hour: '2-digit',
         minute: '2-digit',
+      });
+      const resDateStr = resTime.toLocaleDateString('vi-VN', {
         day: '2-digit',
         month: '2-digit',
       });
 
+      const fromStr = new Date(blockedFrom).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      const untilStr = new Date(blockedUntil).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+
       return {
         isAvailable: false,
-        reason: `Trùng lịch đặt lúc ${resTimeStr} (Bị chặn từ ${fromStr} đến ${untilStr})`,
+        reason: `Trùng lịch đặt CONFIRMED lúc ${resTimeStr} ngày ${resDateStr} (Khóa trong khoảng ±3 tiếng: từ ${fromStr} đến ${untilStr})`,
         conflictingReservation: res,
       };
     }
@@ -138,7 +124,8 @@ export function filterAvailableTables(
   tables: TableEntity[],
   reservations: ReserveEntity[],
   selectedCheckinMs: number,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  numberOfGuests?: number
 ): {
   availableTables: TableEntity[];
   unavailableTablesMap: Map<number, TableAvailabilityResult>;
@@ -149,7 +136,7 @@ export function filterAvailableTables(
 
   for (const table of tables) {
     const tableResList = reservationsByTable.get(table.id) || [];
-    const check = checkTableAvailability(table, tableResList, selectedCheckinMs, nowMs);
+    const check = checkTableAvailability(table, tableResList, selectedCheckinMs, nowMs, numberOfGuests);
 
     if (check.isAvailable) {
       availableTables.push(table);

@@ -33,7 +33,8 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
   // Route & Query Params for QR Code
   const params = useParams<{ qrCode?: string }>();
   const [searchParams] = useSearchParams();
-  const qrCodeParam = params.qrCode || searchParams.get('qrCode') || searchParams.get('qr');
+  const rawQrCode = params.qrCode || searchParams.get('qrCode') || searchParams.get('qr');
+  const cleanQrCode = (rawQrCode || '').replace(/^\$/, '').trim();
 
   const [activeTab, setActiveTab] = useState<CustomerTab>('menu');
 
@@ -52,25 +53,64 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
       : null
   );
 
+  // Sync default table if no QR code and restaurants/floors/tables finish loading
+  useEffect(() => {
+    if (!cleanQrCode && !selectedTable && restaurants.length > 0 && tables.length > 0) {
+      const rest = restaurants[0];
+      const flr = floors.find((f) => f.restaurantId === rest?.id) || floors[0];
+      const tbl = tables.find((t) => t.restaurantId === rest?.id) || tables[0];
+      if (rest && flr && tbl) {
+        setSelectedTable({ table: tbl, floor: flr, restaurant: rest });
+      }
+    }
+  }, [cleanQrCode, selectedTable, restaurants, floors, tables]);
+
   // QR API Loading & Notice States
   const [isLoadingQrTable, setIsLoadingQrTable] = useState<boolean>(false);
   const [qrNoticeMessage, setQrNoticeMessage] = useState<string | null>(null);
   const [qrErrorMessage, setQrErrorMessage] = useState<string | null>(null);
 
-  // Effect: Fetch table information from Backend API whenever qrCodeParam changes
+  // Store findTableByQrCode in ref to avoid effect recreation & premature cleanup
+  const findTableByQrCodeRef = React.useRef(findTableByQrCode);
   useEffect(() => {
-    if (!qrCodeParam) return;
+    findTableByQrCodeRef.current = findTableByQrCode;
+  }, [findTableByQrCode]);
 
-    let isMounted = true;
+  // Ref tracking current requested QR code to avoid race conditions
+  const currentQrRef = React.useRef<string | null>(null);
+  const lastFetchedQrRef = React.useRef<string | null>(null);
+
+  // Effect: Fetch table information from Backend API whenever cleanQrCode changes
+  useEffect(() => {
+    if (!cleanQrCode) {
+      currentQrRef.current = null;
+      lastFetchedQrRef.current = null;
+      setIsLoadingQrTable(false);
+      return;
+    }
+
+    if (lastFetchedQrRef.current === cleanQrCode) {
+      return;
+    }
+
+    lastFetchedQrRef.current = cleanQrCode;
+    currentQrRef.current = cleanQrCode;
     setIsLoadingQrTable(true);
     setQrErrorMessage(null);
     setQrNoticeMessage(null);
 
-    findTableByQrCode(qrCodeParam)
-      .then((tableData) => {
-        if (!isMounted) return;
+    const fetchTableInfo = async () => {
+      try {
+        const tableData = await findTableByQrCodeRef.current(cleanQrCode);
+
+        // If another QR was requested in the meantime, discard
+        if (currentQrRef.current !== cleanQrCode) {
+          return;
+        }
+
         if (!tableData) {
-          setQrErrorMessage(`Không tìm thấy dữ liệu bàn cho mã QR: '${qrCodeParam}'`);
+          setQrErrorMessage(`Không tìm thấy dữ liệu bàn cho mã QR: '${cleanQrCode}'`);
+          setIsLoadingQrTable(false);
           return;
         }
 
@@ -110,7 +150,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
           floorId: tableData.floorId,
           index: tableData.index,
           tableNumber: tableNum,
-          qrCode: tableData.qrCode,
+          qrCode: tableData.qrCode || cleanQrCode,
           status: (tableData.status as TableStatus) || 'EMPTY',
           maxPerson: tableData.maxPerson || 4,
           createdAt: tableData.createdAt || new Date().toISOString(),
@@ -124,23 +164,20 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
         });
 
         setQrNoticeMessage(
-          `Đã nhận thông tin bàn qua API (/restaurant/api/table/qrCode/${tableData.qrCode}): Bàn ${tbl.tableNumber} - ${flr.name} (${rest.name} - ${rest.address})`
+          `Đã nhận thông tin bàn qua API (/restaurant/api/table/qrCode/${tableData.qrCode || cleanQrCode}): Bàn ${tbl.tableNumber} - ${flr.name} (${rest.name} - ${rest.address})`
         );
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        setQrErrorMessage(err.message || `Không thể gọi API lấy thông tin bàn cho mã QR '${qrCodeParam}'`);
-      })
-      .finally(() => {
-        if (isMounted) {
+      } catch (err: any) {
+        if (currentQrRef.current !== cleanQrCode) return;
+        setQrErrorMessage(err?.message || `Không thể gọi API lấy thông tin bàn cho mã QR '${cleanQrCode}'`);
+      } finally {
+        if (currentQrRef.current === cleanQrCode) {
           setIsLoadingQrTable(false);
         }
-      });
-
-    return () => {
-      isMounted = false;
+      }
     };
-  }, [qrCodeParam, findTableByQrCode]);
+
+    fetchTableInfo();
+  }, [cleanQrCode]);
 
   // Cart State (Initialized from localStorage, reset if older than 1 day / 24 hours)
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {
@@ -226,12 +263,18 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
 
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
-  // Submit Order directly to Backend API (OrderController.create matching order-api.md) & OrderContext
+  // Submit Order directly to Backend API (OrderController.create matching order-api.md)
   const handleSubmitOrder = async (customerData: {
     customerName: string;
     customerPhone: string;
   }) => {
-    if (!selectedTable) return;
+    if (!selectedTable) {
+      throw new Error('Chưa có thông tin bàn ăn. Vui lòng quét mã QR hoặc chọn bàn trước khi đặt món.');
+    }
+
+    if (cartItems.length === 0) {
+      throw new Error('Giỏ hàng trống! Vui lòng chọn ít nhất một món ăn.');
+    }
 
     const foodsPayload = cartItems.map((item) => ({
       id: item.food.id,
@@ -245,11 +288,11 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
       0
     );
 
-    // Post order request to backend API using OrderController.create method
-    // If API returns error, throw error and do not generate fake mock data
+    // Call POST /order/api/order using create method in orderApi (matching order-api.md)
+    // If backend returns error (e.g. 400 Bad Request, message), error is thrown and caught by UI
     const createdOrderEntity = await create({
-      customerPhone: customerData.customerPhone,
-      customerName: customerData.customerName,
+      customerPhone: customerData.customerPhone.trim() || '0000000000',
+      customerName: customerData.customerName.trim() || 'Khách tại bàn',
       totalPrice: totalPrice,
       foods: foodsPayload,
       tableId: selectedTable.table.id,
@@ -257,30 +300,11 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
       restaurantId: selectedTable.restaurant.id,
     });
 
-    if (!createdOrderEntity) {
-      throw new Error('Máy chủ không trả về dữ liệu đơn hàng');
+    if (!createdOrderEntity || !createdOrderEntity.id) {
+      throw new Error('Máy chủ không trả về mã đơn hàng hợp lệ.');
     }
 
-    const orderItems = cartItems.map((item) => ({
-      foodId: item.food.id,
-      foodName: item.food.name,
-      currentPrice: item.food.price,
-      quantity: item.quantity,
-    }));
-
-    const created = addOrder(
-      {
-        customerName: customerData.customerName,
-        customerPhone: customerData.customerPhone,
-        tableId: selectedTable.table.id,
-        floorId: selectedTable.floor.id,
-        restaurantId: selectedTable.restaurant.id,
-        status: (createdOrderEntity?.status as OrderStatus) || 'WAITING',
-      },
-      orderItems
-    );
-
-    const returnedOrderId = createdOrderEntity?.id || created.id;
+    const returnedOrderId = createdOrderEntity.id;
 
     // Accumulate loyalty points: 1 món = +1 điểm
     const totalQuantity = cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -304,6 +328,10 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
         );
       }
     }
+
+    // Clear cart upon successful API creation
+    clearCartFromLocalStorage();
+    setCartItems([]);
 
     return returnedOrderId;
   };
@@ -340,7 +368,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
       {isLoadingQrTable && (
         <div className="bg-blue-600 text-white px-4 py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-inner">
           <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Đang gửi request API GET `/restaurant/api/table/qrCode/${qrCodeParam}` lấy thông tin bàn...</span>
+          <span>Đang gửi request API GET `/restaurant/api/table/qrCode/${cleanQrCode}` lấy thông tin bàn...</span>
         </div>
       )}
 
@@ -390,7 +418,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({ onSwitchToAdmin:
         {activeTab === 'orders' && (
           <CustomerOrdersTracker
             selectedTable={selectedTable}
-            qrCodeParam={qrCodeParam}
+            qrCodeParam={cleanQrCode}
             onOpenMenu={() => setActiveTab('menu')}
           />
         )}

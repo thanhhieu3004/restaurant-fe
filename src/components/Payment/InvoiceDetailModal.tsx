@@ -8,7 +8,6 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
-  XCircle,
   CreditCard,
   Banknote,
   ShoppingBag,
@@ -30,8 +29,9 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { cancelInvoice } = usePayment();
+  const { cancelInvoice, confirmDirectPayment } = usePayment();
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
@@ -55,9 +55,9 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
     }
   };
 
-  const isPaid = invoice.status === 'PAID';
-  const isCancelled = invoice.status === 'CANCELLED';
-  const isDirect = invoice.method === 'DIRECT';
+  const isPaid = (invoice.status || '').toUpperCase() === 'PAID';
+  const methodUpper = (invoice.method || '').toUpperCase();
+  const isCash = methodUpper === 'CASH' || methodUpper === 'DIRECT';
 
   const handleCancel = async () => {
     if (!window.confirm(`Bạn có chắc chắn muốn hủy hóa đơn #${invoice.id} không?`)) {
@@ -75,6 +75,25 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
       setActionError(err?.message || `Lỗi khi hủy hóa đơn #${invoice.id}`);
     } finally {
       setIsCancelling(false);
+    }
+  };
+
+  const handleConfirmDirect = async () => {
+    if (!window.confirm(`Xác nhận đã nhận đủ tiền mặt cho hóa đơn #${invoice.id}?`)) {
+      return;
+    }
+
+    setIsConfirming(true);
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      await confirmDirectPayment(invoice.id);
+      setActionSuccess(`Đã xác nhận thanh toán thành công hóa đơn #${invoice.id}!`);
+    } catch (err: any) {
+      setActionError(err?.message || `Lỗi khi xác nhận hóa đơn #${invoice.id}`);
+    } finally {
+      setIsConfirming(false);
     }
   };
 
@@ -106,17 +125,12 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 {isPaid ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>ĐÃ THANH TOÁN</span>
-                  </span>
-                ) : isCancelled ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
-                    <XCircle className="w-3.5 h-3.5 text-rose-600" />
-                    <span>ĐÃ HỦY</span>
+                    <span>PAID (ĐÃ THANH TOÁN)</span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold">
                     <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
-                    <span>CHƯA THANH TOÁN</span>
+                    <span>UNPAID (CHƯA THANH TOÁN)</span>
                   </span>
                 )}
               </div>
@@ -196,15 +210,15 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
               <div className="space-y-1.5 text-xs">
                 <div className="flex justify-between py-1 border-b border-slate-200/60 items-center">
                   <span className="text-slate-500">Hình thức:</span>
-                  {isDirect ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px]">
-                      <Banknote className="w-3 h-3" />
-                      <span>Tiền mặt (DIRECT)</span>
+                  {isCash ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px]">
+                      <Banknote className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Tiền mặt ({invoice.method || 'CASH'})</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200 font-bold text-[11px]">
-                      <CreditCard className="w-3 h-3" />
-                      <span>Chuyển khoản QR (ONLINE)</span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px]">
+                      <CreditCard className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Chuyển khoản ({invoice.method || 'ONLINE'})</span>
                     </span>
                   )}
                 </div>
@@ -298,21 +312,36 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
           </button>
 
           <div className="flex items-center gap-2">
-            {!isCancelled && (
+            {!isPaid && (
               <button
                 type="button"
-                disabled={isCancelling}
-                onClick={handleCancel}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                disabled={isConfirming}
+                onClick={handleConfirmDirect}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
+                title="Xác nhận khách đã thanh toán hóa đơn (GET /payment/api/invoice/confirm)"
               >
-                {isCancelling ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-rose-600" />
+                {isConfirming ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-white" />
                 ) : (
-                  <Trash2 className="w-4 h-4 text-rose-600" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-100" />
                 )}
-                <span>Hủy Hóa Đơn (DELETE)</span>
+                <span>Xác Nhận Đã Thu Tiền (Confirm)</span>
               </button>
             )}
+
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={handleCancel}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isCancelling ? (
+                <Loader2 className="w-4 h-4 animate-spin text-rose-600" />
+              ) : (
+                <Trash2 className="w-4 h-4 text-rose-600" />
+              )}
+              <span>Xóa Hóa Đơn (DELETE)</span>
+            </button>
 
             <button
               type="button"

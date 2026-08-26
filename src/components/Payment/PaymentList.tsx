@@ -14,12 +14,6 @@ import {
   Trash2,
   Eye,
   Loader2,
-  Filter,
-  ArrowUpDown,
-  DollarSign,
-  TrendingUp,
-  FileText,
-  User,
   X,
 } from 'lucide-react';
 import { usePayment } from '../../context/PaymentContext';
@@ -35,6 +29,7 @@ export const PaymentList: React.FC = () => {
     fetchAllInvoices,
     searchByCustomerPhone,
     cancelInvoice,
+    confirmDirectPayment,
     resetSearch,
     clearError,
   } = usePayment();
@@ -52,6 +47,11 @@ export const PaymentList: React.FC = () => {
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
   const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Load invoices on mount
+  useEffect(() => {
+    fetchAllInvoices();
+  }, [fetchAllInvoices]);
 
   // Sync search input if activeSearchPhone changes
   useEffect(() => {
@@ -109,18 +109,56 @@ export const PaymentList: React.FC = () => {
     }
   };
 
+  const handleConfirmInvoice = async (inv: InvoiceDto, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!window.confirm(`Xác nhận khách hàng đã thanh toán hóa đơn #${inv.id}?`)) {
+      return;
+    }
+
+    setActionLoadingId(inv.id);
+    setActionMessage(null);
+    clearError();
+
+    try {
+      await confirmDirectPayment(inv.id);
+      setActionMessage({
+        type: 'success',
+        text: `Đã xác nhận thanh toán hóa đơn #${inv.id} thành công qua API GET /payment/api/invoice/confirm?invoiceId=${inv.id}`,
+      });
+    } catch (err: any) {
+      setActionMessage({
+        type: 'error',
+        text: err?.message || `Lỗi khi xác nhận thanh toán hóa đơn #${inv.id}`,
+      });
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   // Filtered & Sorted Invoices
   const filteredInvoices = useMemo(() => {
     return invoices
       .filter((inv) => {
         // Status filter
-        if (selectedStatus !== 'ALL' && inv.status !== selectedStatus) {
-          return false;
+        if (selectedStatus !== 'ALL') {
+          const st = (inv.status || '').toUpperCase();
+          if (st !== selectedStatus) {
+            return false;
+          }
         }
 
         // Method filter
-        if (selectedMethod !== 'ALL' && inv.method !== selectedMethod) {
-          return false;
+        if (selectedMethod !== 'ALL') {
+          const m = (inv.method || '').toUpperCase();
+          if (selectedMethod === 'CASH' && m !== 'CASH' && m !== 'DIRECT') {
+            return false;
+          }
+          if (selectedMethod === 'ONLINE' && m !== 'ONLINE' && m !== 'QR' && m !== 'BANK_TRANSFER') {
+            return false;
+          }
+          if (selectedMethod !== 'CASH' && selectedMethod !== 'ONLINE' && m !== selectedMethod) {
+            return false;
+          }
         }
 
         return true;
@@ -142,12 +180,11 @@ export const PaymentList: React.FC = () => {
       });
   }, [invoices, selectedStatus, selectedMethod, sortBy]);
 
-  // Aggregate Metrics
+  // Aggregate Metrics according to invoice-api.md (UNPAID, PAID)
   const metrics = useMemo(() => {
     const totalCount = invoices.length;
-    const paidInvoices = invoices.filter((i) => i.status === 'PAID');
-    const unpaidInvoices = invoices.filter((i) => i.status === 'UNPAID');
-    const cancelledInvoices = invoices.filter((i) => i.status === 'CANCELLED');
+    const paidInvoices = invoices.filter((i) => (i.status || '').toUpperCase() === 'PAID');
+    const unpaidInvoices = invoices.filter((i) => (i.status || '').toUpperCase() === 'UNPAID');
 
     const totalRevenue = paidInvoices.reduce((sum, i) => sum + (i.totalPrice || 0), 0);
     const unpaidRevenue = unpaidInvoices.reduce((sum, i) => sum + (i.totalPrice || 0), 0);
@@ -156,7 +193,6 @@ export const PaymentList: React.FC = () => {
       totalCount,
       paidCount: paidInvoices.length,
       unpaidCount: unpaidInvoices.length,
-      cancelledCount: cancelledInvoices.length,
       totalRevenue,
       unpaidRevenue,
     };
@@ -272,7 +308,7 @@ export const PaymentList: React.FC = () => {
       )}
 
       {/* Overview Metrics Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Total Invoices */}
         <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-2xs hover:border-slate-300 transition-all">
           <div className="flex items-center justify-between">
@@ -329,25 +365,6 @@ export const PaymentList: React.FC = () => {
           </div>
           <p className="text-[11px] text-amber-700/80 mt-1">Đang chờ khách thanh toán</p>
         </div>
-
-        {/* Cancelled Invoices */}
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-rose-200/80 bg-gradient-to-br from-rose-50/30 to-white shadow-2xs hover:border-rose-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-800 uppercase tracking-wider">
-              Đã Hủy (CANCELLED)
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center font-bold">
-              <XCircle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-rose-900 tracking-tight font-mono">
-              {metrics.cancelledCount}
-            </span>
-            <span className="text-xs font-medium text-rose-700">hóa đơn</span>
-          </div>
-          <p className="text-[11px] text-rose-700/80 mt-1">API DELETE /{`{invoiceId}`}</p>
-        </div>
       </div>
 
       {/* Search & Filter Toolbar */}
@@ -393,7 +410,6 @@ export const PaymentList: React.FC = () => {
               { id: 'ALL', label: 'Tất cả' },
               { id: 'PAID', label: 'PAID' },
               { id: 'UNPAID', label: 'UNPAID' },
-              { id: 'CANCELLED', label: 'HỦY' },
             ].map((st) => (
               <button
                 key={st.id}
@@ -418,7 +434,7 @@ export const PaymentList: React.FC = () => {
               className="w-1/2 py-2 px-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#5C534E]/20 focus:border-[#5C534E] cursor-pointer"
             >
               <option value="ALL">Mọi hình thức</option>
-              <option value="DIRECT">Tiền mặt (DIRECT)</option>
+              <option value="CASH">Tiền mặt (CASH)</option>
               <option value="ONLINE">Chuyển khoản (ONLINE)</option>
             </select>
 
@@ -512,9 +528,11 @@ export const PaymentList: React.FC = () => {
               ) : (
                 filteredInvoices.map((inv) => {
                   const isActionLoading = actionLoadingId === inv.id;
-                  const isPaid = inv.status === 'PAID';
-                  const isCancelled = inv.status === 'CANCELLED';
-                  const isDirect = inv.method === 'DIRECT';
+                  const statusUpper = (inv.status || '').toUpperCase();
+                  const isPaid = statusUpper === 'PAID';
+                  const isCancelled = statusUpper === 'CANCELLED' || statusUpper === 'CANCELED';
+                  const methodUpper = (inv.method || '').toUpperCase();
+                  const isCash = methodUpper === 'CASH' || methodUpper === 'DIRECT';
 
                   return (
                     <tr
@@ -560,37 +578,35 @@ export const PaymentList: React.FC = () => {
 
                       {/* Payment Method */}
                       <td className="py-3.5 px-4">
-                        {isDirect ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px]">
-                            <Banknote className="w-3 h-3" />
+                        {isCash ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-xs">
+                            <Banknote className="w-3.5 h-3.5 text-emerald-600" />
                             <span>Tiền mặt</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200 font-bold text-[11px]">
-                            <CreditCard className="w-3 h-3" />
-                            <span>Chuyển khoản QR</span>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-bold text-xs">
+                            <CreditCard className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Chuyển khoản</span>
                           </span>
                         )}
                       </td>
 
                       {/* Status */}
                       <td className="py-3.5 px-4">
-                        {isPaid && (
+                        {isPaid ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            <span>ĐÃ THANH TOÁN</span>
+                            <span>PAID</span>
                           </span>
-                        )}
-                        {inv.status === 'UNPAID' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold">
-                            <Clock className="w-3 h-3 text-amber-600" />
-                            <span>CHƯA TRẢ</span>
-                          </span>
-                        )}
-                        {isCancelled && (
+                        ) : isCancelled ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
                             <XCircle className="w-3 h-3 text-rose-600" />
-                            <span>ĐÃ HỦY</span>
+                            <span>CANCELLED</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold">
+                            <Clock className="w-3 h-3 text-amber-600" />
+                            <span>UNPAID</span>
                           </span>
                         )}
                       </td>
@@ -612,6 +628,23 @@ export const PaymentList: React.FC = () => {
                       {/* Action buttons */}
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Quick Confirm Paid (GET /payment/api/invoice/confirm?invoiceId={id}) */}
+                          {!isPaid && !isCancelled && (
+                            <button
+                              type="button"
+                              disabled={isActionLoading}
+                              onClick={(e) => handleConfirmInvoice(inv, e)}
+                              title={`Xác nhận đã thanh toán #${inv.id} (GET /payment/api/invoice/confirm?invoiceId=${inv.id})`}
+                              className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {isActionLoading ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                              ) : (
+                                <CheckCircle2 className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
+
                           {/* View Detail */}
                           <button
                             type="button"

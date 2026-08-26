@@ -5,8 +5,6 @@ import {
   ChefHat,
   Utensils,
   KeyRound,
-  Building2,
-  Clock,
   CheckCircle2,
   XCircle,
   Edit2,
@@ -14,15 +12,13 @@ import {
   Unlock,
   Trash2,
   Terminal,
-  Activity,
   User,
   Copy,
   Check,
 } from 'lucide-react';
-import type { Staff, KeycloakRole, StaffShift } from '../../types/staff';
+import type { Staff, KeycloakRole } from '../../types/staff';
 import { ROLE_META } from '../../types/staff';
 import { useStaff } from '../../context/StaffContext';
-import { useRestaurant } from '../../context/RestaurantContext';
 
 interface StaffDetailModalProps {
   staff: Staff | null;
@@ -37,10 +33,9 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
   onClose,
   onOpenResetPasswordModal,
 }) => {
-  const { updateStaff, toggleStaffStatus, updateStaffRole, deleteStaff, activityLogs } = useStaff();
-  const { restaurants } = useRestaurant();
+  const { updateStaff, toggleStaffStatus, updateStaffRole, deleteStaff } = useStaff();
 
-  const [activeTab, setActiveTab] = useState<'info' | 'jwt' | 'logs'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'jwt'>('info');
   const [isEditing, setIsEditing] = useState(false);
   const [copiedJwt, setCopiedJwt] = useState(false);
 
@@ -49,41 +44,24 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
   const [editLastName, setEditLastName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editRestaurantId, setEditRestaurantId] = useState<number>(1);
-  const [editShift, setEditShift] = useState<StaffShift>('Sáng (06:00 - 14:00)');
-  const [editNotes, setEditNotes] = useState('');
 
   if (!isOpen || !staff) return null;
-
-  const userLogs = activityLogs.filter((l) => l.staffId === staff.id);
 
   const startEdit = () => {
     setEditFirstName(staff.firstName);
     setEditLastName(staff.lastName);
     setEditPhone(staff.phone);
     setEditEmail(staff.email);
-    setEditRestaurantId(staff.restaurantId);
-    setEditShift(staff.shift);
-    setEditNotes(staff.notes || '');
     setIsEditing(true);
   };
 
   const saveEdit = async () => {
-    const selectedRestaurant = restaurants.find((r) => r.id === Number(editRestaurantId));
-    const restaurantName = selectedRestaurant
-      ? `${selectedRestaurant.name} - ${selectedRestaurant.address}`
-      : staff.restaurantName;
-
     try {
       await updateStaff(staff.id, {
         firstName: editFirstName.trim(),
         lastName: editLastName.trim(),
         phone: editPhone.trim(),
         email: editEmail.trim(),
-        restaurantId: Number(editRestaurantId),
-        restaurantName,
-        shift: editShift,
-        notes: editNotes.trim(),
       });
       setIsEditing(false);
     } catch (err: any) {
@@ -222,19 +200,6 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
               <Terminal className="w-3.5 h-3.5" />
               <span>Keycloak JWT Token Payload</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('logs')}
-              className={`px-3.5 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'logs'
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
-              }`}
-            >
-              <Activity className="w-3.5 h-3.5" />
-              <span>Lịch sử thao tác ({userLogs.length})</span>
-            </button>
           </div>
         </div>
 
@@ -306,7 +271,7 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <User className="w-4 h-4 text-blue-600" />
-                    <span>Chi tiết sơ yếu lý lịch & Phân công</span>
+                    <span>Chi tiết sơ yếu lý lịch</span>
                   </h3>
 
                   {!isEditing ? (
@@ -350,28 +315,6 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
                       <p className="font-bold text-slate-900">{staff.email}</p>
                       <p className="text-slate-600">{staff.phone}</p>
                     </div>
-
-                    <div className="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-1">
-                      <p className="text-[11px] font-semibold text-slate-400 uppercase">Cơ sở công tác</p>
-                      <p className="font-bold text-slate-900 flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-blue-600" />
-                        <span>{staff.restaurantName}</span>
-                      </p>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-1">
-                      <p className="text-[11px] font-semibold text-slate-400 uppercase">Ca làm việc & Lần đăng nhập cuối</p>
-                      <p className="font-bold text-slate-900 flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-amber-600" />
-                        <span>{staff.shift}</span>
-                      </p>
-                      <p className="text-slate-500">Đăng nhập: {staff.lastLogin || 'Chưa từng đăng nhập'}</p>
-                    </div>
-
-                    <div className="md:col-span-2 p-3.5 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-1">
-                      <p className="text-[11px] font-semibold text-slate-400 uppercase">Ghi chú nhân sự</p>
-                      <p className="text-slate-700 italic">{staff.notes || 'Không có ghi chú thêm.'}</p>
-                    </div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -408,42 +351,6 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
                         type="tel"
                         value={editPhone}
                         onChange={(e) => setEditPhone(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Cơ sở làm việc</label>
-                      <select
-                        value={editRestaurantId}
-                        onChange={(e) => setEditRestaurantId(Number(e.target.value))}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      >
-                        {restaurants.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Ca trực</label>
-                      <select
-                        value={editShift}
-                        onChange={(e) => setEditShift(e.target.value as StaffShift)}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"
-                      >
-                        <option value="Sáng (06:00 - 14:00)">Sáng (06:00 - 14:00)</option>
-                        <option value="Chiều (14:00 - 22:00)">Chiều (14:00 - 22:00)</option>
-                        <option value="Tối (22:00 - 06:00)">Tối (22:00 - 06:00)</option>
-                        <option value="Xoay ca">Xoay ca</option>
-                      </select>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block font-semibold text-slate-700 mb-1">Ghi chú</label>
-                      <textarea
-                        rows={2}
-                        value={editNotes}
-                        onChange={(e) => setEditNotes(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200"
                       />
                     </div>
@@ -493,50 +400,6 @@ export const StaffDetailModal: React.FC<StaffDetailModalProps> = ({
                   {JSON.stringify(jwtPayload, null, 2)}
                 </pre>
               </div>
-            </div>
-          )}
-
-          {/* TAB 3: ACTIVITY LOGS */}
-          {activeTab === 'logs' && (
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Nhật ký sự kiện tài khoản ({userLogs.length})
-              </h3>
-
-              {userLogs.length === 0 ? (
-                <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 text-xs text-slate-500">
-                  Chưa có nhật ký ghi nhận cho nhân viên này.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {userLogs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-white shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              log.status === 'SUCCESS'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {log.action}
-                          </span>
-                          <span className="font-bold text-slate-800">{log.details}</span>
-                        </div>
-                        <p className="text-[11px] text-slate-400">IP: {log.ipAddress}</p>
-                      </div>
-
-                      <span className="text-[11px] text-slate-400 font-mono shrink-0">
-                        {new Date(log.createdAt).toLocaleString('vi-VN')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </div>

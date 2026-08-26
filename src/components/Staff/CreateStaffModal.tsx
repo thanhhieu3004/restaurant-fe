@@ -7,7 +7,6 @@ import {
   Utensils,
   Eye,
   EyeOff,
-  Building2,
   Mail,
   Phone,
   Lock,
@@ -30,21 +29,12 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
 
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [firstName, setFirstName] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<KeycloakRole>('WAITER');
-  const [restaurantId, setRestaurantId] = useState<number>(
-    restaurants.length > 0 ? restaurants[0].id : 1
-  );
-  const [shift, setShift] = useState<StaffShift>('Sáng (06:00 - 14:00)');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [enabled, setEnabled] = useState(true);
-  const [emailVerified, setEmailVerified] = useState(true);
-  const [sendUpdatePasswordEmail, setSendUpdatePasswordEmail] = useState(true);
-  const [notes, setNotes] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState('');
 
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -65,36 +55,31 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
       return;
     }
 
-    if (!firstName.trim() || !lastName.trim()) {
-      setErrorMsg('Vui lòng nhập đầy đủ Họ và Tên nhân viên');
-      return;
-    }
-
     if (!phone.trim()) {
       setErrorMsg('Vui lòng nhập số điện thoại');
       return;
     }
 
-    if (!password.trim() && !sendUpdatePasswordEmail) {
-      setErrorMsg('Vui lòng nhập Mật khẩu ban đầu hoặc chọn Gửi email cập nhật mật khẩu qua Keycloak');
+    if (!password.trim()) {
+      setErrorMsg('Vui lòng nhập Mật khẩu ban đầu');
       return;
     }
 
+    const restaurantId = restaurants.length > 0 ? restaurants[0].id : 1;
     const selectedRestaurant = restaurants.find((r) => r.id === Number(restaurantId));
     const restaurantName = selectedRestaurant
       ? `${selectedRestaurant.name} - ${selectedRestaurant.address}`
       : 'Cơ sở 1 - Quận 1, TP.HCM';
+    const shift: StaffShift = 'Sáng (06:00 - 14:00)';
 
-    // Auto generate default avatar if empty
-    const finalAvatar =
-      avatarUrl.trim() ||
-      `https://images.unsplash.com/photo-${
-        role === 'ADMIN'
-          ? '1534528741775-53994a69daeb'
-          : role === 'KITCHEN'
-          ? '1577219491135-ce391730fb2c'
-          : '1524504388940-b1c1722653e1'
-      }?w=150&auto=format&fit=crop&q=80`;
+    // Auto generate default avatar
+    const finalAvatar = `https://images.unsplash.com/photo-${
+      role === 'ADMIN'
+        ? '1534528741775-53994a69daeb'
+        : role === 'KITCHEN'
+        ? '1577219491135-ce391730fb2c'
+        : '1524504388940-b1c1722653e1'
+    }?w=150&auto=format&fit=crop&q=80`;
 
     setIsSubmitting(true);
     try {
@@ -102,20 +87,20 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
         {
           username: username.trim().toLowerCase(),
           email: email.trim().toLowerCase(),
-          firstName: firstName.trim(),
+          firstName: firstName.trim() || username.trim(),
           lastName: lastName.trim(),
           phone: phone.trim(),
           role,
           restaurantId: Number(restaurantId),
           restaurantName,
           shift,
-          enabled,
-          emailVerified,
+          enabled: true,
+          emailVerified: true,
           avatarUrl: finalAvatar,
-          notes: notes.trim(),
+          notes: '',
         },
         password,
-        sendUpdatePasswordEmail
+        true
       );
 
       // Reset & close
@@ -125,7 +110,6 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
       setLastName('');
       setPhone('');
       setPassword('');
-      setNotes('');
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Đăng ký nhân viên thất bại');
@@ -255,17 +239,14 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
                   />
                 </div>
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Họ & Tên đệm <span className="text-rose-500">*</span>
+                  Họ (lastName)
                 </label>
                 <input
                   type="text"
-                  required
-                  placeholder="Nguyễn Văn"
+                  placeholder="e.g. Nguyễn"
                   value={lastName}
                   onChange={(e) => setLastName(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all"
@@ -274,12 +255,11 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tên nhân viên <span className="text-rose-500">*</span>
+                  Tên (firstName)
                 </label>
                 <input
                   type="text"
-                  required
-                  placeholder="Nam"
+                  placeholder="e.g. Văn Nam"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all"
@@ -305,63 +285,21 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
             </div>
           </div>
 
-          {/* Restaurant Branch & Shift Assignment */}
-          <div className="space-y-4 pt-2 border-t border-slate-100">
-            <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-blue-600" />
-              <span>3. Phân công Cơ sở nhà hàng & Ca làm việc</span>
-            </h4>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Cơ sở nhà hàng công tác <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={restaurantId}
-                  onChange={(e) => setRestaurantId(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all"
-                >
-                  {restaurants.map((res) => (
-                    <option key={res.id} value={res.id}>
-                      {res.name} ({res.address})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Ca làm việc mặc định <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={shift}
-                  onChange={(e) => setShift(e.target.value as StaffShift)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-medium bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all"
-                >
-                  <option value="Sáng (06:00 - 14:00)">Sáng (06:00 - 14:00)</option>
-                  <option value="Chiều (14:00 - 22:00)">Chiều (14:00 - 22:00)</option>
-                  <option value="Tối (22:00 - 06:00)">Tối (22:00 - 06:00)</option>
-                  <option value="Xoay ca">Xoay ca linh hoạt</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Password & Keycloak Action Options */}
+          {/* Password Initial */}
           <div className="space-y-4 pt-2 border-t border-slate-100">
             <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-blue-600" />
-              <span>4. Mật khẩu & Cấu hình kích hoạt Keycloak</span>
+              <span>3. Mật khẩu khởi tạo</span>
             </h4>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Mật khẩu khởi tạo ban đầu
+                Mật khẩu khởi tạo ban đầu <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
+                  required
                   placeholder="Nhập mật khẩu (ví dụ: Keycloak@2026)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -375,73 +313,6 @@ export const CreateStaffModal: React.FC<CreateStaffModalProps> = ({ isOpen, onCl
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-            </div>
-
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(e) => setEnabled(e.target.checked)}
-                  className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-                />
-                <span className="font-semibold text-slate-800">
-                  Kích hoạt tài khoản ngay trên Keycloak (enabled: true)
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={emailVerified}
-                  onChange={(e) => setEmailVerified(e.target.checked)}
-                  className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-                />
-                <span className="font-semibold text-slate-800">
-                  Đánh dấu Email đã xác thực (emailVerified: true)
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={sendUpdatePasswordEmail}
-                  onChange={(e) => setSendUpdatePasswordEmail(e.target.checked)}
-                  className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
-                />
-                <span className="font-semibold text-slate-800 text-indigo-700">
-                  Gửi email hành động Keycloak "UPDATE_PASSWORD" (Bắt buộc đổi mật khẩu khi đăng nhập lần đầu)
-                </span>
-              </label>
-            </div>
-          </div>
-
-          {/* Notes & Avatar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Link ảnh đại diện Avatar (Tùy chọn)
-              </label>
-              <input
-                type="url"
-                placeholder="https://images.unsplash.com/photo-..."
-                value={avatarUrl}
-                onChange={(e) => setAvatarUrl(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Ghi chú thêm về nhân sự (Tùy chọn)
-              </label>
-              <textarea
-                rows={1}
-                placeholder="Ghi chú kinh nghiệm, chứng chỉ..."
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 outline-none transition-all resize-none"
-              />
             </div>
           </div>
 

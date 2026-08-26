@@ -231,6 +231,8 @@ export const StaffProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       email: staffData.email,
       password: password || '123456',
       role: staffData.role,
+      firstName: staffData.firstName,
+      lastName: staffData.lastName,
     });
 
     // Save UI meta cache for optional fields

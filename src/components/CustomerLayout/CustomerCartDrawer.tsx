@@ -92,7 +92,23 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
   const handleOrder = async () => {
     if (items.length === 0) return;
     if (!selectedTable) {
-      alert('Chưa xác định thông tin bàn ăn!');
+      setSubmitError('Chưa xác định thông tin bàn ăn!');
+      return;
+    }
+
+    if (!customerPhone.trim()) {
+      setSubmitError('Vui lòng nhập số điện thoại khách hàng!');
+      return;
+    }
+
+    const phoneDigits = customerPhone.replace(/\D/g, '');
+    if (phoneDigits.length < 9 || phoneDigits.length > 11) {
+      setSubmitError('Số điện thoại không hợp lệ (vui lòng nhập 9 - 11 chữ số)!');
+      return;
+    }
+
+    if (!customerName.trim()) {
+      setSubmitError('Vui lòng nhập họ tên khách hàng!');
       return;
     }
 
@@ -100,8 +116,8 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
     setSubmitError(null);
     try {
       const orderId = await onSubmitOrder({
-        customerName: customerName.trim() || 'Không cung cấp',
-        customerPhone: customerPhone.trim() || '0000000000',
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
       });
 
       if (orderId) {
@@ -330,7 +346,7 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
                         <Phone className="w-3 h-3 text-slate-400" />
-                        <span>Số điện thoại khách hàng</span>
+                        <span>Số điện thoại khách hàng <span className="text-rose-500">*</span></span>
                       </label>
                       <input
                         type="tel"
@@ -344,7 +360,7 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                     <div>
                       <label className="text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
                         <User className="w-3 h-3 text-slate-400" />
-                        <span>Họ tên khách hàng</span>
+                        <span>Họ tên khách hàng <span className="text-rose-500">*</span></span>
                       </label>
                       <input
                         type="text"
@@ -387,15 +403,15 @@ export const CustomerCartDrawer: React.FC<CustomerCartDrawerProps> = ({
                 </div>
 
                 {submitError && (
-                  <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3 rounded-xl text-xs flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
-                      <span className="truncate">{submitError}</span>
+                  <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3.5 rounded-xl text-xs flex items-start justify-between gap-2.5 shadow-2xs">
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                      <span className="leading-relaxed font-medium break-words">{submitError}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setSubmitError(null)}
-                      className="text-rose-600 hover:text-rose-800 text-[11px] font-bold underline shrink-0 cursor-pointer"
+                      className="text-rose-600 hover:text-rose-800 text-[11px] font-bold underline shrink-0 cursor-pointer pt-0.5"
                     >
                       Đóng
                     </button>

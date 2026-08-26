@@ -475,7 +475,10 @@ public class RegisterDto {
     private String email;
     private String password;
     private String role;
+    private String lastName;
+    private String firstName;
 }
+
 public class ApiResponse<T> {
     private String message;
     private T body;
